@@ -1,7 +1,6 @@
 // MegaIcon.qml: cloud glyph with a coloured state badge.
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import qs.Commons
 import "Glyphs.js" as Glyphs
 
 // Draws the cloud in `color`, scaled to fill a `size` square, with the badge
@@ -11,11 +10,11 @@ Item {
   id: root
 
   property string kind: "synced"
-  property real size: Style.font.body
-  property color color: Color.foreground
-  property color badgeColor: Color.accent
-  property color ringColor: Color.background
-  property string fontFamily: Style.font.family
+  property real size: 16
+  property color color: "white"
+  property color badgeColor: "white"
+  property color ringColor: "black"
+  property string fontFamily: ""
 
   implicitWidth: size
   implicitHeight: size

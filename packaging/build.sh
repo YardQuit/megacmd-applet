@@ -59,12 +59,13 @@ check_overlap() {
 }
 
 # Checks the desktop packages' files, unpacked under $1: each part is there
-# and the KDE and GNOME parts link to the installed core, by an absolute or
-# a relative link.
+# and the KDE, GNOME and QuickShell parts link to the installed core, by an
+# absolute or a relative link.
 check_parts() {
     local root=$1 link target desktop
     for link in usr/share/plasma/plasmoids/io.github.yardquit.megacmd/contents/megacmd \
-                usr/share/gnome-shell/extensions/megacmd@yardquit.github.io/megacmd; do
+                usr/share/gnome-shell/extensions/megacmd@yardquit.github.io/megacmd \
+                usr/share/quickshell/bar-applets/mega/megacmd; do
         target=$(readlink "$root/$link")
         case $target in
             /*) ;;
@@ -74,6 +75,8 @@ check_parts() {
     done
     test -f "$root/usr/share/plasma/plasmoids/io.github.yardquit.megacmd/metadata.json"
     test -f "$root/usr/share/gnome-shell/extensions/megacmd@yardquit.github.io/schemas/gschemas.compiled"
+    test -f "$root/usr/share/quickshell/bar-applets/mega/BarWidget.qml"
+    test -f "$root/usr/share/megacmd-applet/qml/MegaService.qml"
     test -x "$root/usr/bin/cosmic-applet-megacmd"
     desktop=$root/usr/share/applications/io.github.yardquit.MegaCmd.desktop
     grep -q '^Exec=/usr/bin/cosmic-applet-megacmd' "$desktop"

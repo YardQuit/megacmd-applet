@@ -5,8 +5,8 @@
 # beside this file (packaging/build.sh makes it).
 
 pkgbase=megacmd-applet
-pkgname=(megacmd-applet megacmd-applet-omarchy megacmd-applet-kde megacmd-applet-gnome megacmd-applet-cosmic)
-pkgver=0.3.0
+pkgname=(megacmd-applet megacmd-applet-omarchy megacmd-applet-quickshell megacmd-applet-kde megacmd-applet-gnome megacmd-applet-cosmic)
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="MEGA sync folders, backups, storage and transfers in the desktop's panel"
 arch=(x86_64)
@@ -51,6 +51,14 @@ package_megacmd-applet-omarchy() {
     install=megacmd-applet-omarchy.install
     cd "$pkgbase-$pkgver"
     make install-omarchy DESTDIR="$pkgdir" PREFIX=/usr
+}
+
+package_megacmd-applet-quickshell() {
+    pkgdesc+=" (QuickShell bar applet)"
+    arch=(any)
+    depends=("megacmd-applet=$pkgver-$pkgrel" quickshell libnotify)
+    cd "$pkgbase-$pkgver"
+    make install-quickshell DESTDIR="$pkgdir" PREFIX=/usr
 }
 
 package_megacmd-applet-kde() {

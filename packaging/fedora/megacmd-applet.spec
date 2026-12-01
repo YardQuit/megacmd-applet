@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Name:           megacmd-applet
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        MEGA sync folders, backups, storage and transfers in the desktop's panel
 License:        GPL-3.0-or-later
@@ -43,7 +43,8 @@ and transfers, with a notification once per problem.}
 %description %{_description}
 
 This package holds the shared core and the guided dialogs; install the one
-for your desktop: %{name}-kde, %{name}-gnome or %{name}-cosmic.
+for your desktop: %{name}-kde, %{name}-gnome, %{name}-cosmic or
+%{name}-quickshell.
 
 %package kde
 Summary:        MEGAcmd applet for the KDE Plasma panel
@@ -64,6 +65,19 @@ Requires:       gnome-shell >= 48
 %description gnome %{_description}
 
 The GNOME Shell extension; turn it on in the Extensions app.
+
+%package quickshell
+Summary:        MEGAcmd applet for QuickShell bars
+BuildArch:      noarch
+Requires:       %{name} = %{version}-%{release}
+Requires:       libnotify
+# QuickShell is not in Fedora's own repositories.
+Recommends:     quickshell
+
+%description quickshell %{_description}
+
+The applet for QuickShell bars that load applets from
+/usr/share/quickshell/bar-applets, such as niwaniwa's.
 
 %package cosmic
 Summary:        MEGAcmd applet for the COSMIC panel
@@ -86,7 +100,7 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %{make_with_flags} cosmic
 
 %install
-%{make_with_flags} install-core install-kde install-gnome install-cosmic DESTDIR=%{buildroot} PREFIX=%{_prefix}
+%{make_with_flags} install-core install-quickshell install-kde install-gnome install-cosmic DESTDIR=%{buildroot} PREFIX=%{_prefix}
 
 %check
 %{make_with_flags} test
@@ -109,6 +123,11 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %files gnome
 %{_datadir}/gnome-shell/extensions/megacmd@yardquit.github.io/
 
+%files quickshell
+%dir %{_datadir}/quickshell
+%dir %{_datadir}/quickshell/bar-applets
+%{_datadir}/quickshell/bar-applets/mega/
+
 %files cosmic
 %{_bindir}/cosmic-applet-megacmd
 %{_datadir}/applications/io.github.yardquit.MegaCmd.desktop
@@ -117,6 +136,10 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %license %{_licensedir}/%{name}-cosmic/THIRD-PARTY-LICENCES
 
 %changelog
+* Tue Dec 01 2026 YardQuit <yardquit@pm.me> - 0.4.0-1
+- New megacmd-applet-quickshell package: the applet for QuickShell bars.
+- The core carries the QML parts the Omarchy and QuickShell applets share.
+
 * Tue Nov 24 2026 YardQuit <yardquit@pm.me> - 0.3.0-1
 - Show files that are not syncing and settle conflicting copies.
 - Requires glib2 for gio, which moves files to the Trash.

@@ -1,4 +1,4 @@
-// Glyphs.js: Nerd Font glyphs and text escaping for the Omarchy bar widget.
+// Glyphs.js: Nerd Font glyphs and text escaping for the QuickShell bar widgets.
 // SPDX-License-Identifier: GPL-3.0-or-later
 .pragma library
 
@@ -7,6 +7,14 @@ var ICON_CLOUD = "󰅟"
 var ICON_ERROR = "󰧠"
 var ICON_OFF = "󰅤"
 var ICON_BACKUP = "󰁯"
+var ICON_LOGIN = "󰌆"
+var ICON_ADD = "󰐕"
+var ICON_WEB = "󰖟"
+var ICON_RESUME = "󰐊"
+var ICON_PAUSE = "󰏤"
+var ICON_SETTINGS = "󰒓"
+var ICON_FOLDER = "󰉋"
+var ICON_REMOVE = "󰆴"
 
 // Glyph of each notice icon the shared core names (see notices.py).
 var NOTICE = { error: ICON_ERROR, off: ICON_OFF, cloud: ICON_CLOUD }

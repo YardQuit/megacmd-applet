@@ -259,13 +259,18 @@ class RunTests(CheckedTestCase):
     def test_a_timeout_kills_the_whole_process_group(self):
         # The background sleep keeps the output pipe open; killing only the
         # shell would leave the run waiting for it.
-        script = write_script(self.dir / "slow", "#!/bin/sh\nsleep 8 &\necho $! > \"$0.pid\"\nsleep 8\n")
+        # The timeout leaves the shell time to write the child's pid on a busy
+        # machine, and the kill reaches the child asynchronously, so its end
+        # is awaited for a moment.
+        script = write_script(self.dir / "slow", "#!/bin/sh\nsleep 30 &\necho $! > \"$0.pid\"\nsleep 30\n")
         start = time.monotonic()
-        self.assertEqual(status.run([str(script)], 0.5), (status.TIMED_OUT, ""))
-        self.assertLess(time.monotonic() - start, 4)
+        self.assertEqual(status.run([str(script)], 2), (status.TIMED_OUT, ""))
+        self.assertLess(time.monotonic() - start, 10)
         pid = int((self.dir / "slow.pid").read_text())
-        stat = pathlib.Path(f"/proc/{pid}/stat")
-        self.assertTrue(not stat.exists() or stat.read_text().split()[2] == "Z", "the background child still runs")
+        deadline = time.monotonic() + 5
+        while process_state(pid) not in GONE and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIn(process_state(pid), GONE, "the background child still runs")
 
     def test_output_that_is_not_utf8_is_decoded_with_replacements(self):
         script = write_script(self.dir / "odd", "#!/bin/sh\nprintf 'a\\377b'\n")
@@ -274,6 +279,19 @@ class RunTests(CheckedTestCase):
     def test_a_missing_command_is_reported_not_raised(self):
         self.assertEqual(status.run([str(self.dir / "missing")], 5), (status.NOT_FOUND, ""))
 
+
+
+# The states of a process that has ended: gone, a zombie ("Z") or being
+# removed ("X").
+GONE = (None, "Z", "X")
+
+
+def process_state(pid):
+    """The state letter of process PID from /proc ("R", "S", "Z"...), or None once it is gone."""
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (FileNotFoundError, ProcessLookupError, IndexError):
+        return None
 
 ISSUES_WARNING = ('[2026-11-24_12-21-09.458504 cmd ERR  You have sync issues. '
                   'Use the "mega-sync-issues" command to display them.]\n')

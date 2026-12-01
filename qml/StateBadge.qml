@@ -1,7 +1,6 @@
 // StateBadge.qml: round badge showing a MEGA state glyph.
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import qs.Commons
 import "Glyphs.js" as Glyphs
 
 // Draws the glyph for `kind` (see Glyphs.badgeGlyph) in `badgeColor` on a disc
@@ -11,9 +10,9 @@ Rectangle {
   id: root
 
   property string kind: "synced"
-  property color badgeColor: Color.accent
-  property color ringColor: Color.background
-  property string fontFamily: Style.font.family
+  property color badgeColor: "white"
+  property color ringColor: "black"
+  property string fontFamily: ""
 
   height: width
   radius: width / 2

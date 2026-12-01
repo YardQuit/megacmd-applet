@@ -7,9 +7,13 @@
 #                        PREFIX (default ~/.local), or one by one with
 #                        install-core and the part, e.g.
 #                        make install-core install-kde
-#   make install-core    the shared core, guided dialogs and the engine's
+#   make install-core    the shared core, guided dialogs, the parts the
+#                        QuickShell front-ends share and the engine's
 #                        systemd user unit
 #   make install-omarchy the Omarchy plugin, beside the core
+#   make install-quickshell
+#                        the applet for QuickShell bars that load bar applets
+#                        from share/quickshell/bar-applets, such as niwaniwa's
 #   make install-kde     the Plasma widget (add it from Add Widgets)
 #   make install-gnome   the GNOME Shell extension (log out and in to load it)
 #   make install-cosmic  the COSMIC panel applet (add it in the panel settings)
@@ -20,8 +24,8 @@
 #   make crates          fetch the crates the COSMIC applet needs into
 #                        build/megacmd-applet-crates-VERSION.tar.gz
 #
-# Installed under PREFIX, the KDE and GNOME parts reach the core installed in
-# PREFIX/share/megacmd-applet through a link; built with make kde or make
+# Installed under PREFIX, the KDE, GNOME and QuickShell parts reach the core
+# installed in PREFIX/share/megacmd-applet through a link; built with make kde or make
 # gnome they carry their own copy, so they work without it. The version is
 # the one in manifest.json.
 #
@@ -32,6 +36,7 @@
 VERSION := $(shell python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')
 KDE_ID := io.github.yardquit.megacmd
 GNOME_UUID := megacmd@yardquit.github.io
+QUICKSHELL_APPLET := mega
 PREFIX ?= $(HOME)/.local
 DESTDIR ?=
 SHARE := $(DESTDIR)$(PREFIX)/share
@@ -58,7 +63,7 @@ export CARGO_NET_OFFLINE := true
 endif
 
 .PHONY: test test-core test-cosmic kde gnome cosmic install install-core install-omarchy \
-	install-kde install-gnome install-cosmic dist crates clean
+	install-quickshell install-kde install-gnome install-cosmic dist crates clean
 
 test: test-core test-cosmic
 
@@ -91,11 +96,14 @@ gnome:
 cosmic:
 	cargo build --release --locked --manifest-path cosmic/Cargo.toml
 
-install: install-core install-omarchy install-kde install-gnome install-cosmic
+install: install-core install-omarchy install-quickshell install-kde install-gnome install-cosmic
 
+# The QML parts the Omarchy and QuickShell front-ends share go with the core,
+# where both reach them; the KDE and GNOME builds do without them.
 install-core:
-	rm -rf $(DESTDIR)$(CORE_DIR)/bin $(DESTDIR)$(CORE_DIR)/core $(DESTDIR)$(CORE_DIR)/fixtures
+	rm -rf $(DESTDIR)$(CORE_DIR)/bin $(DESTDIR)$(CORE_DIR)/core $(DESTDIR)$(CORE_DIR)/fixtures $(DESTDIR)$(CORE_DIR)/qml
 	$(call copy_core,$(DESTDIR)$(CORE_DIR))
+	cp -r qml $(DESTDIR)$(CORE_DIR)/
 	sed -i '1s|^#!/usr/bin/env python3$$|#!$(PYTHON_INTERPRETER)|' $(DESTDIR)$(CORE_DIR)/bin/megacmd-applet
 	install -D -m 644 -t $(DESTDIR)$(USER_UNIT_DIR) systemd/mega-cmd-server.service
 
@@ -105,6 +113,12 @@ install-omarchy:
 	mkdir -p $(DESTDIR)$(CORE_DIR)
 	cp -r omarchy $(DESTDIR)$(CORE_DIR)/
 	install -m 644 manifest.json $(DESTDIR)$(CORE_DIR)/
+
+install-quickshell:
+	rm -rf $(SHARE)/quickshell/bar-applets/$(QUICKSHELL_APPLET)
+	mkdir -p $(SHARE)/quickshell/bar-applets
+	cp -r quickshell $(SHARE)/quickshell/bar-applets/$(QUICKSHELL_APPLET)
+	ln -sr $(DESTDIR)$(CORE_DIR) $(SHARE)/quickshell/bar-applets/$(QUICKSHELL_APPLET)/megacmd
 
 install-kde:
 	rm -rf $(SHARE)/plasma/plasmoids/$(KDE_ID)

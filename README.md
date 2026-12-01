@@ -2,8 +2,9 @@
 
 MEGA in the desktop's panel: sync folders, backups, storage and transfers,
 driven by [MEGAcmd](https://github.com/meganz/MEGAcmd) instead of the MEGAsync
-desktop app. It runs in the [Omarchy](https://omarchy.org) bar, KDE Plasma 6,
-GNOME Shell 48–51 and the COSMIC panel.
+desktop app. It runs in the [Omarchy](https://omarchy.org) bar, in
+[QuickShell](https://quickshell.org) bars that load bar applets (such as
+niwaniwa's), KDE Plasma 6, GNOME Shell 48–51 and the COSMIC panel.
 
 - A cloud icon in the panel showing the overall state: up to date, syncing,
   paused, files not syncing, storage nearly full, an error, or logged out.
@@ -20,9 +21,9 @@ GNOME Shell 48–51 and the COSMIC panel.
 - The applet never starts the MEGAcmd engine by itself. When the engine is
   stopped it says so, and "Start MEGAcmd" in the popup starts it again.
 
-| Omarchy | KDE Plasma | GNOME Shell | COSMIC |
-|---|---|---|---|
-| ![Omarchy](preview.png) | ![KDE Plasma](previews/kde.png) | ![GNOME Shell](previews/gnome.png) | ![COSMIC](previews/cosmic.png) |
+| Omarchy | QuickShell | KDE Plasma | GNOME Shell | COSMIC |
+|---|---|---|---|---|
+| ![Omarchy](preview.png) | ![QuickShell](previews/quickshell.png) | ![KDE Plasma](previews/kde.png) | ![GNOME Shell](previews/gnome.png) | ![COSMIC](previews/cosmic.png) |
 
 Every desktop shares one core, a small Python program in `core/` that reads
 MEGAcmd's state, decides what it means, keeps track of which notifications
@@ -64,6 +65,7 @@ login unit; add the package for your desktop next to it:
 | `megacmd-applet-kde` | KDE Plasma 6 |
 | `megacmd-applet-gnome` | GNOME Shell 48 or later |
 | `megacmd-applet-cosmic` | COSMIC (recommends the COSMIC panel) |
+| `megacmd-applet-quickshell` | QuickShell bars that load bar applets, such as niwaniwa's (QuickShell is in Arch Linux, not in Fedora or Ubuntu) |
 | `megacmd-applet-omarchy` | Omarchy (Arch Linux only) |
 
 ```sh
@@ -89,6 +91,27 @@ Then add the applet to your panel as described below for your desktop.
 ```sh
 omarchy plugin add https://github.com/yardquit/megacmd-applet --enable
 ```
+
+### QuickShell
+
+```sh
+make install-core install-quickshell
+```
+
+or the `megacmd-applet-quickshell` package. The applet goes in
+`share/quickshell/bar-applets/mega/`, under `/usr` from the package and
+`~/.local` from a checkout, where bars that load bar applets find it; in
+niwaniwa it shows first on the right of the bar, and *Settings → Top bar*
+moves or hides it. Notifications go out through `notify-send`.
+
+For a bar of your own: create `bar-applets/mega/BarWidget.qml` with a
+`Loader` and give it `theme` (an object with `background`, `surface`,
+`foreground`, `muted`, `accent`, `urgent`, `line`, `font`, `fontSize`,
+`fontSizeSmall`, `fontSizeHeading`, `fontSizeTitle`, `barFont`,
+`barFontSize` and `barHeight`; any it leaves out get a default) and
+`barWindow` (the bar's window). The widget sizes itself within
+`theme.barHeight` and opens its own popup. It reaches the core through the
+`megacmd` link the installation puts beside it.
 
 ### KDE Plasma 6
 
@@ -127,11 +150,11 @@ Applets*.
 ### Building from a checkout
 
 `make install` installs the core and every desktop's part under `~/.local`;
-`make install-core` with one part (`install-omarchy`, `install-kde`,
-`install-gnome`, `install-cosmic`) installs only that. All need `python3`;
-`install-gnome` needs `glib-compile-schemas`; `install-cosmic` needs Rust
-(cargo) and the development files for libxkbcommon, Wayland, EGL, D-Bus and
-systemd. After `make install-omarchy`, link the plugin into Omarchy:
+`make install-core` with one part (`install-omarchy`, `install-quickshell`,
+`install-kde`, `install-gnome`, `install-cosmic`) installs only that. All need
+`python3`; `install-gnome` needs `glib-compile-schemas`; `install-cosmic`
+needs Rust (cargo) and the development files for libxkbcommon, Wayland, EGL,
+D-Bus and systemd. After `make install-omarchy`, link the plugin into Omarchy:
 
 ```sh
 mkdir -p ~/.config/omarchy/plugins
@@ -174,6 +197,7 @@ programs syncing one folder produce conflicting copies.
 | Desktop | Command |
 |---|---|
 | Omarchy | `omarchy plugin remove yardquit.mega` |
+| QuickShell | delete `share/quickshell/bar-applets/mega/` from where it was installed |
 | KDE Plasma | `kpackagetool6 --type Plasma/Applet --remove io.github.yardquit.megacmd` |
 | GNOME Shell | `gnome-extensions uninstall megacmd@yardquit.github.io` |
 | COSMIC | remove it from the panel, then delete `bin/cosmic-applet-megacmd`, `share/megacmd-applet/`, `share/applications/io.github.yardquit.MegaCmd.desktop`, `share/icons/hicolor/scalable/apps/io.github.yardquit.MegaCmd-*`, `share/licenses/megacmd-applet-cosmic/` and the unit (`lib/systemd/user/mega-cmd-server.service` under `/usr`, `share/systemd/user/` under `~/.local`) from where it was installed |
@@ -227,13 +251,14 @@ dated copy named `<folder>_bk_<time>` inside the chosen MEGA folder. Changing
 a backup offers the current values first; backups already made stay as they
 are.
 
-In the Omarchy bar, a right click pauses or resumes all syncing and a middle
-click refreshes; the tooltip shows the state. In its panel, the arrow keys
-move between rows and Enter or Space runs a row's main action; `o` opens the
-selected folder, `s` changes the selected backup, Delete or `x` pressed twice
-removes the selected sync or backup, `p` pauses or resumes all syncing, `r`
-refreshes, and Escape closes the panel. Letter keys held with Ctrl, Alt or
-Super do nothing.
+In the Omarchy bar and in QuickShell bars, a right click pauses or resumes
+all syncing and a middle click refreshes; in Omarchy the tooltip shows the
+state. In the panel, the arrow keys move between rows (in QuickShell bars
+also `j` and `k`, Tab and Shift+Tab) and Enter or Space runs a row's main
+action; `o` opens the selected folder, `s` changes the selected backup,
+Delete or `x` pressed twice removes the selected sync or backup, `p` pauses
+or resumes all syncing, `r` refreshes, and Escape closes the panel. Letter
+keys held with Ctrl, Alt or Super do nothing.
 
 ## Settings
 
@@ -253,6 +278,9 @@ Where to set them:
   `refreshIntervalSec`, `syncFolder`, `backupFolder` and `megacmdDir`:
   `{ "id": "yardquit.mega", "syncFolder": "/Sync" }`. The terminal is
   Omarchy's own.
+- **QuickShell**: as properties of the widget, `refreshIntervalSec`,
+  `syncFolder`, `backupFolder`, `terminal` and `megacmdDir`, for a bar that
+  sets them when it loads the widget; otherwise the defaults apply.
 - **KDE Plasma**: the widget's *Configure MEGA…* dialog.
 - **GNOME Shell**: the extension's preferences (`gnome-extensions prefs
   megacmd@yardquit.github.io`).
@@ -262,16 +290,18 @@ Where to set them:
   `megacmd_dir`, `preview_name` and `core_dir`, holding a number or a quoted
   string, such as `"/Sync"`. The applet picks up changes at once.
 
-The saved states are `ok`, `syncing`, `paused`, `sync-error`,
+The saved states are `ok`, `syncing`, `paused`, `sync-error`, `sync-issues`,
 `backup-failed`, `storage-90`, `storage-95`, `logged-out` and `stopped`.
-Previews also send their notifications, marked "(preview)". While a preview
-is shown, the popup's actions do nothing, as its syncs and backups are only
+Previews also send their notifications, marked "(preview)". While a preview is
+shown, the popup's actions do nothing, as its syncs and backups are only
 examples.
 
 The Omarchy widget also answers `omarchy-shell yardquit.mega <command>`:
 `open`, `close` and `toggle` show or hide the panel, `refresh` checks MEGAcmd
 now, `status` prints the overall state, `preview <state>` shows a saved state
-and `live` returns to the live one.
+and `live` returns to the live one. The QuickShell applet answers
+`qs ipc call mega <command>` (with `-c` or `-p` naming the bar's
+configuration): `refresh`, `status`, `preview <state>` and `live`.
 
 ## Command line
 
@@ -309,6 +339,8 @@ arguments, in a terminal that also shows the suggested MEGA folder.
 | `bin/` | The core's command, and the guided terminal dialogs: log in, add a sync, add or change a backup |
 | `fixtures/` | Saved states for previews and tests |
 | `omarchy/` | The Omarchy plugin (`manifest.json` at the top level points into it) |
+| `quickshell/` | The applet for QuickShell bars |
+| `qml/` | What the Omarchy and QuickShell front-ends share: the state and actions (`MegaService.qml`), the panel's keyboard cursor (`PanelNavigator.qml`), the icon and glyphs; installed with the core |
 | `kde/` | The Plasma widget |
 | `gnome/` | The GNOME Shell extension |
 | `cosmic/` | The COSMIC applet, in Rust with libcosmic |
@@ -347,6 +379,10 @@ and run `omarchy restart shell` after changing QML files:
 ln -s "$PWD" ~/.config/omarchy/plugins/yardquit.mega
 omarchy plugin enable yardquit.mega
 ```
+
+To work on the QuickShell applet, run `make install-core install-quickshell`
+after each change: it installs to `~/.local/share/quickshell/bar-applets/mega`,
+which niwaniwa loads in place of the installed one, then restart the bar.
 
 The version is set in `manifest.json`; the KDE, GNOME and COSMIC metadata and
 the packaging repeat it, and a test checks that they match (a new version

@@ -5,7 +5,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
 import qs.Ui
-import "Glyphs.js" as Glyphs
+import "../qml"
+import "../qml/Glyphs.js" as Glyphs
 
 // Bar icon showing MEGAcmd's overall state, and a keyboard-navigable panel to
 // pause, resume, add and remove syncs and backups. Left click opens the
@@ -24,10 +25,6 @@ Panel {
   moduleName: "yardquit.mega"
   ipcTarget: "yardquit.mega"
   manageIpc: false
-
-  property bool cursorActive: false
-  property int cursorIndex: 0
-  property string pendingRemove: ""
 
   // The plugin's service, or `offline` until the shell has loaded it.
   property var mega: offline
@@ -48,112 +45,11 @@ Panel {
   readonly property color badgeColor: stateColors[mega.badgeColour] || foreground
   readonly property color panelBackground: Color.popups.background
 
-  // Keyboard targets in display order: "header" (while there are syncs to
-  // pause), "sync:N", "addSync", "backup:N", "addBackup", "web"; or "login"
-  // when the view offers to log in or start MEGAcmd.
-  readonly property var targets: {
-    if (!mega.ready) return mega.offer !== "" ? ["login"] : []
-    var list = mega.syncs.length > 0 ? ["header"] : []
-    for (var i = 0; i < mega.syncs.length; i++) list.push("sync:" + i)
-    list.push("addSync")
-    for (var j = 0; j < mega.backups.length; j++) list.push("backup:" + j)
-    list.push("addBackup", "web")
-    return list
-  }
-  readonly property string cursorTarget: targets.length > 0 ? targets[Math.max(0, Math.min(cursorIndex, targets.length - 1))] : ""
-
-  // True when the keyboard cursor is on TARGET.
-  function hasCursor(target) {
-    return cursorActive && cursorTarget === target
-  }
-
-  // Puts the keyboard cursor on TARGET, as when the mouse enters its row.
-  function setCursor(target) {
-    var index = targets.indexOf(target)
-    if (index < 0) return
-    cursorActive = true
-    cursorIndex = index
-  }
-
-  // Moves the keyboard cursor DY rows and scrolls its row into view.
-  function moveCursor(dy) {
-    cursorActive = true
-    cursorIndex = Math.max(0, Math.min(targets.length - 1, cursorIndex + dy))
-    scrollItemIntoView(rowFor(cursorTarget, panelFlick ? panelFlick.contentItem : null))
-  }
-
-  // The visible row under ITEM whose target is TARGET, or null.
-  function rowFor(target, item) {
-    if (!item || !item.visible) return null
-    if (item.target === target) return item
-    for (var i = 0; i < item.children.length; i++) {
-      var found = rowFor(target, item.children[i])
-      if (found) return found
-    }
-    return null
-  }
-
-  // Scrolls the panel so that ITEM is fully shown.
-  function scrollItemIntoView(item) {
-    if (!panelFlick || !item) return
-    Qt.callLater(function() {
-      if (!item || !panelFlick) return
-      var margin = Style.space(6)
-      var top = item.mapToItem(panelFlick.contentItem, 0, 0).y
-      var bottom = top + item.height
-      var maxY = Math.max(0, panelFlick.contentHeight - panelFlick.height)
-      if (top < panelFlick.contentY + margin) panelFlick.contentY = Math.max(0, top - margin)
-      else if (bottom > panelFlick.contentY + panelFlick.height - margin) panelFlick.contentY = Math.min(maxY, bottom + margin - panelFlick.height)
-    })
-  }
-
-  // The sync or backup TARGET names, or null for other rows.
-  function itemFor(target) {
-    var parts = String(target).split(":")
-    if (parts[0] === "sync") return mega.syncs[Number(parts[1])]
-    if (parts[0] === "backup") return mega.backups[Number(parts[1])]
-    return null
-  }
-
-  // Runs the main action of the row TARGET names.
-  function activate(target) {
-    var parts = String(target).split(":")
-    if (target === "login") mega.login()
-    else if (target === "header") mega.toggleAll()
-    else if (parts[0] === "sync") mega.toggleSync(itemFor(target))
-    else if (parts[0] === "backup") editTarget(target)
-    else if (target === "addSync") mega.addSync()
-    else if (target === "addBackup") mega.addBackup()
-    else if (target === "web") mega.openWeb()
-  }
-
-  // Opens the schedule and versions of the backup `target` names.
-  function editTarget(target) {
-    if (String(target).indexOf("backup:") === 0) mega.editBackup(itemFor(target))
-  }
-
-  // Opens the local folder of the sync or backup TARGET names.
-  function openTarget(target) {
-    var item = itemFor(target)
-    if (item) mega.openFolder(item.local)
-  }
-
-  // Removing asks twice: the first request arms it, the second removes. The
-  // sync or backup is armed by its key, so a list that changed between the
-  // two requests arms the row's new item instead of removing it.
-  function requestRemove(target) {
-    var item = itemFor(target)
-    var key = item ? item.key : ""
-    if (key === "") return
-    if (pendingRemove !== key) {
-      pendingRemove = key
-      removeDisarm.restart()
-      return
-    }
-    pendingRemove = ""
-    removeDisarm.stop()
-    if (String(target).indexOf("sync:") === 0) mega.removeSync(item)
-    else mega.removeBackup(item)
+  // The keyboard cursor over the rows, and what each row does.
+  readonly property PanelNavigator nav: PanelNavigator {
+    mega: root.mega
+    flick: root.panelFlick
+    scrollMargin: Style.space(6)
   }
 
   implicitWidth: button.implicitWidth
@@ -163,9 +59,7 @@ Panel {
     if (opened && mega === offline) findService()
     mega.setPanelOpen(root, opened)
     if (!opened) return
-    cursorActive = false
-    cursorIndex = 0
-    pendingRemove = ""
+    nav.reset()
     if (panelFlick) panelFlick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
@@ -250,12 +144,6 @@ Panel {
     function live(): string { mega.preview(""); return "live" }
   }
 
-  Timer {
-    id: removeDisarm
-    interval: 4000
-    onTriggered: root.pendingRemove = ""
-  }
-
   ThemePalette { id: themeColors }
 
   BarIconButton {
@@ -299,18 +187,17 @@ Panel {
       implicitHeight: column.implicitHeight
       anchors.fill: parent
       onMoveRequested: function(dx, dy) {
-        if (!root.cursorActive) { root.cursorActive = true; return }
-        if (dy !== 0) root.moveCursor(dy)
+        if (dy !== 0 || !root.nav.cursorActive) root.nav.move(dy)
       }
-      onActivateRequested: if (root.cursorActive) root.activate(root.cursorTarget)
+      onActivateRequested: if (root.nav.cursorActive) root.nav.activate(root.nav.cursorTarget)
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onDeleteRequested: if (root.cursorActive) root.requestRemove(root.cursorTarget)
+      onDeleteRequested: if (root.nav.cursorActive) root.nav.requestRemove(root.nav.cursorTarget)
       onTextKey: function(t, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (t === "r" || t === "R") mega.refresh()
-        else if (t === "o" || t === "O") root.openTarget(root.cursorTarget)
-        else if (t === "s" || t === "S") root.editTarget(root.cursorTarget)
+        else if (t === "o" || t === "O") root.nav.openTarget(root.nav.cursorTarget)
+        else if (t === "s" || t === "S") root.nav.editTarget(root.nav.cursorTarget)
         else if (t === "p" || t === "P") mega.toggleAll()
       }
 
@@ -335,7 +222,7 @@ Panel {
             width: parent.width
             implicitHeight: hero.implicitHeight
             readonly property string target: "header"
-            readonly property bool ringVisible: root.hasCursor("header")
+            readonly property bool ringVisible: root.nav.hasCursor("header")
 
             PanelHero {
               id: hero
@@ -363,7 +250,7 @@ Panel {
                   busy: mega.busy
                   hasCursor: header.ringVisible
                   foreground: hero.foreground
-                  onHovered: function(on) { if (on) root.setCursor("header") }
+                  onHovered: function(on) { if (on) root.nav.setCursor("header") }
                   onToggled: mega.toggleAll()
 
                   PanelToolTip {
@@ -394,7 +281,7 @@ Panel {
             visible: !mega.ready && mega.offer !== ""
             width: parent.width
             target: "login"
-            glyph: "󰌆"
+            glyph: Glyphs.ICON_LOGIN
             title: mega.offerText
             meta: mega.offerHint
           }
@@ -473,7 +360,7 @@ Panel {
                 iconColour: modelData.badgeColour
                 title: modelData.title
                 meta: modelData.meta
-                toggleGlyph: modelData.paused ? "󰐊" : "󰏤"
+                toggleGlyph: modelData.paused ? Glyphs.ICON_RESUME : Glyphs.ICON_PAUSE
                 toggleTip: modelData.paused ? "Resume" : "Pause"
               }
             }
@@ -481,7 +368,7 @@ Panel {
             ActionRow {
               width: parent.width
               target: "addSync"
-              glyph: "󰐕"
+              glyph: Glyphs.ICON_ADD
               title: "Add sync…"
               meta: "Keep a local folder and a MEGA folder the same"
             }
@@ -515,7 +402,7 @@ Panel {
             ActionRow {
               width: parent.width
               target: "addBackup"
-              glyph: "󰐕"
+              glyph: Glyphs.ICON_ADD
               title: "Add backup…"
               meta: "Scheduled, versioned copies of a local folder in MEGA"
             }
@@ -527,7 +414,7 @@ Panel {
             visible: mega.ready
             width: parent.width
             target: "web"
-            glyph: "󰖟"
+            glyph: Glyphs.ICON_WEB
             title: "Open mega.nz"
             meta: "Files, shares and account settings in the browser"
           }
@@ -544,7 +431,7 @@ Panel {
     property string title: ""
     property string meta: ""
 
-    hasCursor: root.hasCursor(target)
+    hasCursor: root.nav.hasCursor(target)
     foreground: root.foreground
     implicitHeight: actionContent.implicitHeight + Style.spacing.rowPaddingX
 
@@ -552,8 +439,8 @@ Panel {
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onEntered: root.setCursor(actionRow.target)
-      onClicked: root.activate(actionRow.target)
+      onEntered: root.nav.setCursor(actionRow.target)
+      onClicked: root.nav.activate(actionRow.target)
     }
 
     RowLayout {
@@ -594,16 +481,16 @@ Panel {
     property string meta: ""
     property string toggleGlyph: ""
     property string toggleTip: ""
-    readonly property bool armed: itemKey !== "" && root.pendingRemove === itemKey
+    readonly property bool armed: itemKey !== "" && root.nav.pendingRemove === itemKey
 
-    hasCursor: root.hasCursor(target)
+    hasCursor: root.nav.hasCursor(target)
     foreground: root.foreground
     implicitHeight: itemContent.implicitHeight + Style.spacing.rowPaddingX
 
     MouseArea {
       anchors.fill: parent
       hoverEnabled: true
-      onEntered: root.setCursor(itemRow.target)
+      onEntered: root.nav.setCursor(itemRow.target)
     }
 
     RowLayout {
@@ -650,36 +537,36 @@ Panel {
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.activate(itemRow.target)
+        onClicked: root.nav.activate(itemRow.target)
       }
 
       PanelActionButton {
         visible: String(itemRow.target).indexOf("backup:") === 0
-        iconText: "󰒓"
+        iconText: Glyphs.ICON_SETTINGS
         tooltipText: "Schedule and versions"
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.editTarget(itemRow.target)
+        onClicked: root.nav.editTarget(itemRow.target)
       }
 
       PanelActionButton {
-        iconText: "󰉋"
+        iconText: Glyphs.ICON_FOLDER
         tooltipText: "Open folder"
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.openTarget(itemRow.target)
+        onClicked: root.nav.openTarget(itemRow.target)
       }
 
       PanelActionButton {
-        iconText: "󰆴"
+        iconText: Glyphs.ICON_REMOVE
         tooltipText: itemRow.armed ? "Click again to remove" : "Remove"
         foreground: itemRow.armed ? root.urgent : root.foreground
         hoverColor: root.urgent
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.requestRemove(itemRow.target)
+        onClicked: root.nav.requestRemove(itemRow.target)
       }
     }
   }

@@ -1,0 +1,9 @@
+# qmldir: the types of the MEGA bar applet for QuickShell bars.
+# SPDX-License-Identifier: GPL-3.0-or-later
+singleton MegaState MegaState.qml
+BarWidget BarWidget.qml
+IconButton IconButton.qml
+IssueBlock IssueBlock.qml
+MegaPanel MegaPanel.qml
+MegaPopup MegaPopup.qml
+PanelRow PanelRow.qml

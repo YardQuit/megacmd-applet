@@ -1,0 +1,3 @@
+# megacmd-applet-quickshell.install: the files of the QuickShell applet's package.
+# SPDX-License-Identifier: GPL-3.0-or-later
+usr/share/quickshell/bar-applets/mega

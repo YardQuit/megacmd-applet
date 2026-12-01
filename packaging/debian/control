@@ -28,8 +28,9 @@ Description: MEGA sync folders, backups, storage and transfers in the panel
  storage and transfers, with a notification once per problem.
  .
  This package holds the shared core and the guided dialogs; install the one
- for your desktop: megacmd-applet-kde, megacmd-applet-gnome or
- megacmd-applet-cosmic. MEGAcmd comes from MEGA's own repository.
+ for your desktop: megacmd-applet-kde, megacmd-applet-gnome,
+ megacmd-applet-cosmic or megacmd-applet-quickshell. MEGAcmd comes from
+ MEGA's own repository.
 
 Package: megacmd-applet-kde
 Architecture: all
@@ -49,6 +50,17 @@ Description: MEGAcmd applet for the GNOME Shell top bar
  .
  This package holds the GNOME Shell extension; turn it on in the Extensions
  app.
+
+Package: megacmd-applet-quickshell
+Architecture: all
+Depends: ${misc:Depends}, megacmd-applet (= ${source:Version}), libnotify-bin
+Recommends: quickshell
+Description: MEGAcmd applet for QuickShell bars
+ MEGA in the desktop's panel, driven by MEGAcmd: sync folders, backups,
+ storage and transfers, with a notification once per problem.
+ .
+ This package holds the applet for QuickShell bars that load applets from
+ /usr/share/quickshell/bar-applets, such as niwaniwa's.
 
 Package: megacmd-applet-cosmic
 Architecture: any

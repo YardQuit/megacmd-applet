@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use crate::model::View;
 
-/// How long one run of the core may take in all before it is stopped; longer
-/// than the limits the core puts on each MEGAcmd command it runs.
+/// How long one run of the core may take in all before it is stopped. The core
+/// stops a status run itself after 60 seconds (`megacmd.STATUS_DEADLINE`),
+/// so this is a backstop for a core that hangs; it stays above that limit so
+/// the core always ends its own MEGAcmd commands first.
 pub const TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Finds the core's folder from the environment: SETTING when given, else
@@ -90,7 +92,7 @@ async fn run_within(
 /// error here means the core itself could not run or answer.
 pub async fn status(dir: Option<PathBuf>, args: Vec<String>) -> Result<View, String> {
     let stdout = run(dir, args).await?;
-    serde_json::from_str(&stdout).map_err(|_| "Unreadable MEGA status".to_string())
+    serde_json::from_str(&stdout).map_err(|error| format!("Unreadable MEGA status: {error}"))
 }
 
 #[cfg(test)]
@@ -190,6 +192,17 @@ mod tests {
         .unwrap();
         assert_eq!(view.kind, "paused");
         assert_eq!(view.kind_text, "status --preview a b");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unreadable_output_is_reported_with_the_parse_error() {
+        let dir = fake_core("garbage", "print('not json')\n");
+        let error = block_on(status(Some(dir.clone()), vec!["status".into()])).unwrap_err();
+        assert!(
+            error.starts_with("Unreadable MEGA status: expected"),
+            "{error}"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

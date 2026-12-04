@@ -205,6 +205,15 @@ class OpenFolderTests(FakeTestCase):
         self.assertEqual(self.fake.calls(), [])
 
 
+class OpenWebTests(FakeTestCase):
+    """open-web opens MEGA's web app."""
+
+    def test_the_web_app_is_opened(self):
+        done = self.fake.run_cli("open-web")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.fake.wait_for_calls(1), [f"xdg-open {actions.MEGA_WEB}"])
+
+
 class GuidedCommandLineTests(FakeTestCase):
     """The guided command: options before the dialog's name, "--" before its arguments."""
 
@@ -355,6 +364,23 @@ class ResolveTests(FakeTestCase):
         done, changes = self.resolve("local")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(changes, ["mega-mv /Sync/Documents/Budget.ods //bin/Budget.ods"])
+
+    def test_a_reused_id_does_not_hide_the_conflict_under_its_new_id(self):
+        conflict = (self.fake.dir / "mega-sync-issues.out").read_text().replace("iss_1", "iss_9")
+        other = issue_details("iss_1", "abc", "Unable to sync 'Other.ods'.",
+                              (str(self.folder / "Other.ods"), "Permission denied", "-", "-", "-"))
+        self.fake.set("mega-sync-issues", other + conflict)
+        done, changes = self.resolve("local")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(changes, ["mega-mv /Sync/Documents/Budget.ods //bin/Budget.ods"])
+
+    def test_a_conflict_in_a_sync_of_the_whole_cloud_drive_is_settled(self):
+        row = ["abc", str(self.folder), "/", "Running", "Pending", "Sync Issues (1)", "1 B", "1", "0"]
+        logged_in(self.fake, megacmd.SEPARATOR.join(megacmd.SYNC_COLUMNS) + "\n" + megacmd.SEPARATOR.join(row) + "\n")
+        self.set_issue(str(self.local), "<CLOUD>/Budget.ods")
+        done, changes = self.resolve("local")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(changes, ["mega-mv /Budget.ods //bin/Budget.ods"])
 
     def test_a_conflict_that_is_gone_is_left_alone(self):
         self.fake.set("mega-sync-issues", "")

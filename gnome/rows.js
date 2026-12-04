@@ -6,7 +6,6 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 // Opacity of secondary text, so it follows the theme's text colour.
 const DIM_OPACITY = 180;
@@ -57,18 +56,18 @@ function dimLabel(text, ellipsize) {
 }
 
 /**
- * A round icon button with the accessible name TEXT that calls CALLBACK.
+ * A round icon button, named by the core's button, that calls CALLBACK.
  *
  * @param {string} iconName - the symbolic icon shown
- * @param {string} text - what the button does
+ * @param {{label: string}} button - the core's button for it
  * @param {Function} callback - called on click
  * @returns {St.Button} the button
  */
-function iconButton(iconName, text, callback) {
+function iconButton(iconName, {label}, callback) {
     const button = new St.Button({
         style_class: 'megacmd-row-button',
         child: new St.Icon({icon_name: iconName, icon_size: 16}),
-        accessible_name: text,
+        accessible_name: label,
         can_focus: true,
         y_align: Clutter.ActorAlign.CENTER,
     });
@@ -81,15 +80,16 @@ function iconButton(iconName, text, callback) {
  * and its second line, and buttons for the row's main action, opening its
  * local folder and removing it. Clicking the row itself does nothing.
  *
- * Construct with {iconName, colour, title, meta, actionIcon, actionText,
- * armed} and the callbacks {onAction, onOpen, onRemove}. COLOUR is a badge
- * colour name the shared core gives, or empty for the text colour; ARMED
- * shows the remove button asking for confirmation. Titles longer than the
+ * Construct with {iconName, colour, title, meta, actionIcon, buttons, armed}
+ * and the callbacks {onAction, onOpen, onRemove}. BUTTONS holds the core's
+ * buttons {main, open, remove}. COLOUR is a badge colour name the shared core
+ * gives, or empty for the text colour; ARMED shows the remove button asking
+ * for confirmation with its confirm text. Titles longer than the
  * menu's width are shortened in the middle.
  */
 export const ItemRow = GObject.registerClass(
 class ItemRow extends PopupMenu.PopupBaseMenuItem {
-    _init({iconName, colour, title, meta, actionIcon, actionText, armed, onAction, onOpen, onRemove}) {
+    _init({iconName, colour, title, meta, actionIcon, buttons, armed, onAction, onOpen, onRemove}) {
         super._init({activate: false, can_focus: false});
 
         const iconClass = colour ? `popup-menu-icon megacmd-${colour}` : 'popup-menu-icon';
@@ -99,11 +99,12 @@ class ItemRow extends PopupMenu.PopupBaseMenuItem {
         text.add_child(dimLabel(meta, Pango.EllipsizeMode.END));
         this.add_child(text);
 
-        this.add_child(iconButton(actionIcon, actionText, onAction));
-        this.add_child(iconButton('folder-open-symbolic', _('Open folder'), onOpen));
+        this._remove = buttons.remove;
+        this.add_child(iconButton(actionIcon, buttons.main, onAction));
+        this.add_child(iconButton('folder-open-symbolic', buttons.open, onOpen));
 
         this._removeIcon = new St.Icon({icon_size: 16});
-        this._removeLabel = new St.Label({text: _('Remove?'), y_align: Clutter.ActorAlign.CENTER});
+        this._removeLabel = new St.Label({text: buttons.remove.confirm, y_align: Clutter.ActorAlign.CENTER});
         const removeBox = new St.BoxLayout({style_class: 'megacmd-button-box'});
         removeBox.add_child(this._removeIcon);
         removeBox.add_child(this._removeLabel);
@@ -126,7 +127,7 @@ class ItemRow extends PopupMenu.PopupBaseMenuItem {
     setArmed(armed) {
         this._removeIcon.icon_name = armed ? 'object-select-symbolic' : 'user-trash-symbolic';
         this._removeLabel.visible = armed;
-        this._removeButton.accessible_name = armed ? _('Remove?') : _('Remove (files stay)');
+        this._removeButton.accessible_name = armed ? this._remove.confirm : this._remove.label;
     }
 });
 
@@ -231,7 +232,7 @@ class ButtonFlow extends St.Widget {
  *
  * Construct with {title, syncTitle, text, lines, actions} and the callback
  * {onAction}. ACTIONS are the core's `{label, hint, args}` buttons; pressing
- * one calls onAction with its ARGS. Long names are shortened in the middle,
+ * one calls onAction with that button. Long names are shortened in the middle,
  * and the buttons wrap onto further lines rather than widen the menu.
  */
 export const IssueItem = GObject.registerClass(
@@ -250,10 +251,10 @@ class IssueItem extends PopupMenu.PopupBaseMenuItem {
             const button = new St.Button({
                 style_class: 'megacmd-issue-button',
                 label: action.label,
-                accessible_name: action.hint,
+                accessible_name: action.label,
                 can_focus: true,
             });
-            button.connect('clicked', () => onAction(action.args));
+            button.connect('clicked', () => onAction(action));
             buttons.add_child(button);
         }
         box.add_child(buttons);

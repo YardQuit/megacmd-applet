@@ -6,13 +6,12 @@ import "../qml"
 import "../qml/Glyphs.js" as Glyphs
 
 // The plugin's service: the shared MegaService, which the shell loads once and
-// every bar's panel shows, with Omarchy's notifications, browser and floating
+// every bar's panel shows, with Omarchy's notifications and floating
 // terminal.
 MegaService {
   // Omarchy's floating terminal joins its arguments into one line for bash, so
   // bash's printf quotes each argument the core hands over first.
   guidedTerminal: "bash -c 'omarchy-launch-floating-terminal-with-presentation \"$(printf \"%q \" \"$@\")\"' guided"
-  browserCommand: ["omarchy-launch-browser"]
 
   // Shows a notice from the core; clicking it opens the panel. Omarchy shows
   // the title as plain text and the body as markup, so only the body is escaped.

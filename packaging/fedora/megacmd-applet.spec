@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Name:           megacmd-applet
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        MEGA sync folders, backups, storage and transfers in the desktop's panel
 License:        GPL-3.0-or-later
@@ -77,7 +77,8 @@ Recommends:     quickshell
 %description quickshell %{_description}
 
 The applet for QuickShell bars that load applets from
-/usr/share/quickshell/bar-applets, such as niwaniwa's.
+/usr/share/quickshell/bar-applets, such as niwaniwa's. Its icons are Nerd
+Font symbols, so the bar's font must be a Nerd Font.
 
 %package cosmic
 Summary:        MEGAcmd applet for the COSMIC panel
@@ -136,6 +137,11 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %license %{_licensedir}/%{name}-cosmic/THIRD-PARTY-LICENCES
 
 %changelog
+* Fri Dec 04 2026 YardQuit <yardquit@pm.me> - 0.5.0-1
+- The core gives every desktop its buttons; a file that is not syncing is
+  reported once, also after MEGAcmd looks at its syncs again.
+- The COSMIC applet sends notifications without notify-rust.
+
 * Tue Dec 01 2026 YardQuit <yardquit@pm.me> - 0.4.0-1
 - New megacmd-applet-quickshell package: the applet for QuickShell bars.
 - The core carries the QML parts the Omarchy and QuickShell applets share.

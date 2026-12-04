@@ -9,13 +9,12 @@ use cosmic::Element;
 use cosmic::app::Core;
 use cosmic::app::Task;
 use cosmic::cosmic_config::{Config as ConfigHelper, CosmicConfigEntry};
-use cosmic::iced::futures::{SinkExt, StreamExt, stream::FuturesUnordered};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
 use cosmic::iced::{Subscription, time, window::Id};
 
 use crate::config::Config;
-use crate::model::{Notice, View, notice_icon, panel_icon};
-use crate::{core, popup};
+use crate::model::{Action, Notice, View, panel_icon};
+use crate::{core, notify, popup};
 
 /// The applet's ID: its desktop file, settings and icon names.
 pub const APP_ID: &str = "io.github.yardquit.MegaCmd";
@@ -34,10 +33,6 @@ const AFTER_ACTION_SECS: u64 = 2;
 const ARM_SECS: u64 = 4;
 /// Seconds an action's status note stays.
 const STATUS_SECS: u64 = 4;
-/// How long a shown notification is watched for a click.
-const NOTICE_WATCH: Duration = Duration::from_secs(30 * 60);
-/// The web address of MEGA's file manager.
-const MEGA_WEB: &str = "https://mega.nz/fm";
 
 /// The applet: polls the shared core for MEGAcmd's state, shows it in the
 /// panel icon and popup, runs the core's actions and shows the notifications
@@ -82,27 +77,17 @@ pub enum Message {
     /// Ask the core for the state again.
     Refresh,
     /// A status run for the preview name (empty for the live state) ended.
-    Status(String, Result<View, String>),
-    /// Run the core's command line with these arguments.
-    Act(Vec<String>),
-    /// The action with these arguments ended.
-    ActDone(Vec<String>, Result<String, String>),
-    /// Open the named guided dialog with these data arguments.
-    Guided(&'static str, Vec<String>),
+    Status(String, Result<Box<View>, String>),
+    /// Run this button of the core.
+    Act(Action),
+    /// The button's command ended.
+    ActDone(Action, Result<String, String>),
     /// Check again while a guided dialog may be open.
     GuidedCheck,
-    /// Open this folder in the file manager.
-    OpenFolder(String),
-    /// Open MEGA in the web browser.
-    OpenWeb,
-    /// Opening a folder or the browser ended.
-    Opened(Result<(), String>),
     /// Arm the remove button of the row with this key.
     Arm(String),
     /// Disarm the remove button if it was armed by this arming.
     Disarm(u64),
-    /// The armed remove button was pressed again: run this removal.
-    Remove(Vec<String>),
     /// Clear the status note if it is still this one.
     ClearActionStatus(u64),
     /// A notification could not be shown, for this reason.
@@ -136,11 +121,6 @@ impl Applet {
         core::core_dir(&self.config.core_dir)
     }
 
-    /// Whether a saved state is shown instead of MEGAcmd's.
-    fn previewing(&self) -> bool {
-        !self.config.preview_name.is_empty()
-    }
-
     /// ARGS for the core's command line, after the MEGAcmd folder when one is set.
     fn core_args(&self, args: Vec<String>) -> Vec<String> {
         if self.config.megacmd_dir.is_empty() {
@@ -158,28 +138,42 @@ impl Applet {
             return Task::none();
         }
         let preview = self.config.preview_name.clone();
-        let mut args: Vec<String> = vec!["status".into(), "--timeout".into(), "20".into()];
-        if !preview.is_empty() {
-            args.extend(["--preview".into(), preview.clone()]);
-        }
         self.status_running = Some(preview.clone());
         self.status_pending = false;
-        Task::perform(
-            core::status(self.core_dir(), self.core_args(args)),
-            move |result| cosmic::Action::App(Message::Status(preview.clone(), result)),
-        )
+        let call = core::status(self.core_dir(), self.core_args(self.status_args()));
+        Task::perform(call, move |result| {
+            cosmic::Action::App(Message::Status(preview, result.map(Box::new)))
+        })
+    }
+
+    /// The `status` command line: the check limit, the saved state to show
+    /// and the settings the core builds its buttons from, each only when set.
+    fn status_args(&self) -> Vec<String> {
+        let config = &self.config;
+        let mut args: Vec<String> = vec!["status".into(), "--timeout".into(), "20".into()];
+        for (option, value) in [
+            ("preview", &config.preview_name),
+            ("terminal", &config.terminal),
+            ("sync-folder", &config.sync_folder),
+            ("backup-folder", &config.backup_folder),
+        ] {
+            if !value.is_empty() {
+                args.push(format!("--{option}={value}"));
+            }
+        }
+        args
     }
 
     /// Takes the result of the status run for PREVIEW: shows it unless the
     /// preview setting changed meanwhile, and starts a wanted run.
-    fn status_done(&mut self, preview: String, result: Result<View, String>) -> Task<Message> {
+    fn status_done(&mut self, preview: String, result: Result<Box<View>, String>) -> Task<Message> {
         self.status_running = None;
         let mut tasks = Vec::new();
         if preview == self.config.preview_name {
             match result {
                 Ok(mut view) => {
                     let notices = std::mem::take(&mut view.notices);
-                    self.view = view;
+                    self.view = *view;
                     if !notices.is_empty() {
                         tasks.push(self.notify(notices));
                     }
@@ -205,49 +199,31 @@ impl Applet {
         )
     }
 
-    /// While a preview is shown, refuses actions: shows a note and returns
-    /// its task; otherwise returns `None`.
-    fn preview_refusal(&mut self) -> Option<Task<Message>> {
-        self.previewing()
-            .then(|| self.show_status("Preview: actions are off".into()))
-    }
-
-    /// Runs the core's command line with ARGS, unless the same action runs.
-    fn act(&mut self, args: Vec<String>) -> Task<Message> {
-        if let Some(refused) = self.preview_refusal() {
-            return refused;
+    /// Runs the core's command line of BUTTON, unless buttons are off (a
+    /// saved state is shown) or the same command runs already.
+    fn act(&mut self, button: Action) -> Task<Message> {
+        self.armed = None;
+        self.arm_generation += 1;
+        if !self.view.actions_off.is_empty() {
+            return self.show_status(self.view.actions_off.clone());
         }
-        if !self.acting.insert(args.clone()) {
+        if !self.acting.insert(button.args.clone()) {
             return Task::none();
         }
-        let call = core::run(self.core_dir(), self.core_args(args.clone()));
+        let call = core::run(self.core_dir(), self.core_args(button.args.clone()));
         Task::perform(call, move |result| {
-            cosmic::Action::App(Message::ActDone(args.clone(), result))
+            cosmic::Action::App(Message::ActDone(button, result))
         })
     }
 
-    /// Shows NOTICES as desktop notifications, in their order.
+    /// Shows NOTICES as desktop notifications; a click opens the popup.
     fn notify(&self, notices: Vec<Notice>) -> Task<Message> {
-        let preview = self.previewing();
-        Task::run(
-            cosmic::iced::stream::channel(1, async move |mut output| {
-                let mut watched = FuturesUnordered::new();
-                for notice in notices {
-                    match show_notice(&notice, preview).await {
-                        Ok(handle) => watched.push(watch_notice(handle)),
-                        Err(error) => {
-                            let _ = output.send(Message::NoticeFailed(error)).await;
-                        }
-                    }
-                }
-                while let Some(clicked) = watched.next().await {
-                    if clicked {
-                        let _ = output.send(Message::OpenPopup).await;
-                    }
-                }
-            }),
-            cosmic::Action::App,
-        )
+        Task::run(notify::show(notices), |event| {
+            cosmic::Action::App(match event {
+                notify::Event::Clicked => Message::OpenPopup,
+                notify::Event::Failed(error) => Message::NoticeFailed(error),
+            })
+        })
     }
 
     /// Opens the popup and checks the state.
@@ -275,66 +251,8 @@ impl Applet {
 fn later(seconds: u64, message: Message) -> Task<Message> {
     Task::perform(
         async move { tokio::time::sleep(Duration::from_secs(seconds)).await },
-        move |()| cosmic::Action::App(message.clone()),
+        move |()| cosmic::Action::App(message),
     )
-}
-
-/// The title of a notification, marked when it comes from a preview.
-fn notice_title(title: &str, preview: bool) -> String {
-    if preview {
-        format!("{title} (preview)")
-    } else {
-        title.to_string()
-    }
-}
-
-/// Shows NOTICE as a desktop notification with plain-text title and body;
-/// returns its handle, or why it could not be shown.
-async fn show_notice(
-    notice: &Notice,
-    preview: bool,
-) -> Result<notify_rust::NotificationHandle, String> {
-    let urgency = if notice.urgency == "critical" {
-        notify_rust::Urgency::Critical
-    } else {
-        notify_rust::Urgency::Normal
-    };
-    notify_rust::Notification::new()
-        .appname("MEGA")
-        .summary(&notice_title(&notice.title, preview))
-        .body(&notice.body)
-        .icon(notice_icon(&notice.icon))
-        .urgency(urgency)
-        .action("default", "Open")
-        .show_async()
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// Waits until the notification HANDLE is clicked or closed, for at most
-/// [`NOTICE_WATCH`]; true when it was clicked.
-async fn watch_notice(handle: notify_rust::NotificationHandle) -> bool {
-    let mut clicked = false;
-    let wait = handle.wait_for_action_async(|response| {
-        clicked = matches!(response, notify_rust::NotificationResponse::Default);
-    });
-    let _ = tokio::time::timeout(NOTICE_WATCH, wait).await;
-    clicked
-}
-
-/// Opens MEGA's web pages in the default browser and waits for the opener to end.
-async fn open_web() -> Result<(), String> {
-    let status = tokio::process::Command::new("xdg-open")
-        .arg(MEGA_WEB)
-        .stdin(std::process::Stdio::null())
-        .status()
-        .await
-        .map_err(|error| format!("Could not open the browser: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Could not open the browser".into())
-    }
 }
 
 impl cosmic::Application for Applet {
@@ -404,51 +322,25 @@ impl cosmic::Application for Applet {
             }
             Message::Refresh => return self.refresh(),
             Message::Status(preview, result) => return self.status_done(preview, result),
-            Message::Act(args) => return self.act(args),
-            Message::ActDone(args, result) => {
-                self.acting.remove(&args);
+            Message::Act(button) => return self.act(button),
+            Message::ActDone(button, result) => {
+                self.acting.remove(&button.args);
                 let mut tasks = vec![self.refresh(), later(AFTER_ACTION_SECS, Message::Refresh)];
-                if let Err(error) = result {
-                    tasks.push(self.show_status(error));
+                match result {
+                    Ok(_) if button.dialog => self.guided_checks = GUIDED_CHECKS,
+                    Ok(_) => {}
+                    Err(error) => tasks.push(self.show_status(error)),
                 }
                 return Task::batch(tasks);
-            }
-            Message::Guided(name, args) => {
-                let mut command = vec!["guided".to_string()];
-                if !self.config.terminal.is_empty() {
-                    command.push(format!("--terminal={}", self.config.terminal));
-                }
-                command.extend([name.to_string(), "--".to_string()]);
-                command.extend(args);
-                if !self.previewing() {
-                    self.guided_checks = GUIDED_CHECKS;
-                }
-                return self.act(command);
             }
             Message::GuidedCheck => {
                 self.guided_checks = self.guided_checks.saturating_sub(1);
                 return self.refresh();
             }
-            Message::OpenFolder(path) => {
-                if let Some(refused) = self.preview_refusal() {
-                    return refused;
-                }
-                let call = core::run(
-                    self.core_dir(),
-                    self.core_args(vec!["open-folder".into(), path]),
-                );
-                return Task::perform(call, |result| {
-                    cosmic::Action::App(Message::Opened(result.map(drop)))
-                });
-            }
-            Message::OpenWeb => {
-                return Task::perform(open_web(), |result| {
-                    cosmic::Action::App(Message::Opened(result))
-                });
-            }
-            Message::Opened(Ok(())) => {}
-            Message::Opened(Err(error)) => return self.show_status(error),
             Message::Arm(key) => {
+                if !self.view.actions_off.is_empty() {
+                    return self.show_status(self.view.actions_off.clone());
+                }
                 self.armed = Some(key);
                 self.arm_generation += 1;
                 return later(ARM_SECS, Message::Disarm(self.arm_generation));
@@ -457,11 +349,6 @@ impl cosmic::Application for Applet {
                 if generation == self.arm_generation {
                     self.armed = None;
                 }
-            }
-            Message::Remove(args) => {
-                self.armed = None;
-                self.arm_generation += 1;
-                return self.act(args);
             }
             Message::ClearActionStatus(generation) => {
                 if generation == self.status_generation {
@@ -483,7 +370,7 @@ impl cosmic::Application for Applet {
     fn view(&self) -> Element<'_, Message> {
         self.core
             .applet
-            .icon_button(panel_icon(&self.view.kind))
+            .icon_button(panel_icon(&self.view.kind, self.view.attention))
             .on_press_down(Message::TogglePopup)
             .into()
     }
@@ -523,22 +410,10 @@ mod tests {
     }
 
     #[test]
-    fn preview_notices_are_marked() {
-        assert_eq!(
-            notice_title("MEGA sync stopped", true),
-            "MEGA sync stopped (preview)"
-        );
-        assert_eq!(
-            notice_title("MEGA sync stopped", false),
-            "MEGA sync stopped"
-        );
-    }
-
-    #[test]
     fn the_start_view_is_unknown() {
         let applet = applet("");
         assert_eq!(applet.view.kind, "unknown");
-        assert!(applet.view.offer.is_empty());
+        assert!(applet.view.actions.offer.is_none());
     }
 
     #[test]
@@ -549,11 +424,11 @@ mod tests {
         let _ = applet.update(Message::Refresh);
         assert_eq!(applet.status_running.as_deref(), Some(""));
         assert!(applet.status_pending);
-        let _ = applet.update(Message::Status(String::new(), Ok(view("paused"))));
+        let _ = applet.update(Message::Status(String::new(), Ok(Box::new(view("paused")))));
         assert_eq!(applet.view.kind, "paused");
         assert_eq!(applet.status_running.as_deref(), Some(""));
         assert!(!applet.status_pending);
-        let _ = applet.update(Message::Status(String::new(), Ok(view("synced"))));
+        let _ = applet.update(Message::Status(String::new(), Ok(Box::new(view("synced")))));
         assert_eq!(applet.status_running, None);
     }
 
@@ -562,7 +437,7 @@ mod tests {
         let mut applet = applet("");
         let _ = applet.update(Message::Refresh);
         applet.config.preview_name = "errors".into();
-        let _ = applet.update(Message::Status(String::new(), Ok(view("paused"))));
+        let _ = applet.update(Message::Status(String::new(), Ok(Box::new(view("paused")))));
         assert_eq!(applet.view.kind, "unknown");
         assert_eq!(applet.status_running.as_deref(), Some("errors"));
     }
@@ -576,10 +451,19 @@ mod tests {
         assert_eq!(applet.view.kind_text, "No python3");
     }
 
+    /// A button running the core command ARGS.
+    fn button(args: &[&str], dialog: bool) -> Action {
+        Action {
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            dialog,
+            ..Action::default()
+        }
+    }
+
     #[test]
     fn the_same_action_does_not_run_twice_at_once() {
         let mut applet = applet("");
-        let toggle = vec!["toggle-all".to_string()];
+        let toggle = button(&["toggle-all"], false);
         let _ = applet.update(Message::Act(toggle.clone()));
         let _ = applet.update(Message::Act(toggle.clone()));
         assert_eq!(applet.acting.len(), 1);
@@ -592,7 +476,8 @@ mod tests {
     #[test]
     fn a_failed_action_leaves_its_reason() {
         let mut applet = applet("");
-        let _ = applet.update(Message::ActDone(vec![], Err("Nobody is logged in".into())));
+        let failed = Err("Nobody is logged in".into());
+        let _ = applet.update(Message::ActDone(button(&[], false), failed));
         assert_eq!(applet.action_status, "Nobody is logged in");
     }
 
@@ -610,42 +495,65 @@ mod tests {
     }
 
     #[test]
-    fn confirming_a_removal_disarms() {
+    fn confirming_a_removal_disarms_and_runs_it() {
         let mut applet = applet("");
+        let remove = button(&["remove-sync", "AbC1"], false);
         let _ = applet.update(Message::Arm("a".into()));
-        let _ = applet.update(Message::Remove(vec!["remove-sync".into(), "AbC1".into()]));
+        let _ = applet.update(Message::Act(remove.clone()));
         assert_eq!(applet.armed, None);
-        assert!(
-            applet
-                .acting
-                .contains(&vec!["remove-sync".to_string(), "AbC1".to_string()])
-        );
+        assert!(applet.acting.contains(&remove.args));
     }
 
     #[test]
     fn a_later_status_note_outlives_an_earlier_timer() {
         let mut applet = applet("");
-        let _ = applet.update(Message::Opened(Err("first".into())));
+        let _ = applet.update(Message::NoticeFailed("first".into()));
         let first = applet.status_generation;
-        let _ = applet.update(Message::Opened(Err("second".into())));
+        let _ = applet.update(Message::NoticeFailed("second".into()));
         let _ = applet.update(Message::ClearActionStatus(first));
-        assert_eq!(applet.action_status, "second");
+        assert!(applet.action_status.ends_with("second"));
         let _ = applet.update(Message::ClearActionStatus(applet.status_generation));
         assert!(applet.action_status.is_empty());
     }
 
     #[test]
-    fn a_guided_dialog_gets_its_arguments_after_the_options() {
+    fn a_dialog_that_ended_well_starts_the_checks() {
         let mut applet = applet("");
-        applet.config.terminal = "foot -e".into();
-        let _ = applet.update(Message::Guided("mega-add-sync", vec!["--x".into()]));
-        let expected: Vec<String> = ["guided", "--terminal=foot -e", "mega-add-sync", "--", "--x"]
-            .map(String::from)
-            .into();
-        assert!(applet.acting.contains(&expected));
+        let dialog = button(&["guided", "mega-add-sync", "--", "/"], true);
+        let _ = applet.update(Message::ActDone(dialog.clone(), Err("closed".into())));
+        assert_eq!(applet.guided_checks, 0);
+        let _ = applet.update(Message::ActDone(dialog, Ok(String::new())));
         assert_eq!(applet.guided_checks, GUIDED_CHECKS);
         let _ = applet.update(Message::GuidedCheck);
         assert_eq!(applet.guided_checks, GUIDED_CHECKS - 1);
+    }
+
+    #[test]
+    fn a_plain_button_starts_no_checks() {
+        let mut applet = applet("");
+        let plain = button(&["pause", "s1"], false);
+        let _ = applet.update(Message::ActDone(plain, Ok(String::new())));
+        assert_eq!(applet.guided_checks, 0);
+    }
+
+    #[test]
+    fn status_gets_the_settings_that_are_set() {
+        let mut applet = applet("errors");
+        applet.config.terminal = "foot -e".into();
+        applet.config.sync_folder = "/".into();
+        applet.config.backup_folder.clear();
+        assert_eq!(
+            applet.status_args(),
+            [
+                "status",
+                "--timeout",
+                "20",
+                "--preview=errors",
+                "--terminal=foot -e",
+                "--sync-folder=/"
+            ]
+            .map(String::from)
+        );
     }
 
     #[test]
@@ -659,13 +567,21 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_refuses_actions_and_starts_no_checks() {
+    fn buttons_are_refused_while_the_view_says_they_are_off() {
         let mut applet = applet("errors");
-        let _ = applet.update(Message::Guided("mega-account-login", vec![]));
-        let _ = applet.update(Message::OpenFolder("/home/user".into()));
-        let _ = applet.update(Message::Act(vec!["pause-all".into()]));
+        applet.view.actions_off = "Preview: actions are off".into();
+        let _ = applet.update(Message::Act(button(&["pause-all"], true)));
         assert!(applet.acting.is_empty());
         assert_eq!(applet.guided_checks, 0);
+        assert_eq!(applet.action_status, "Preview: actions are off");
+    }
+
+    #[test]
+    fn remove_is_not_armed_while_buttons_are_off() {
+        let mut applet = applet("errors");
+        applet.view.actions_off = "Preview: actions are off".into();
+        let _ = applet.update(Message::Arm("a".into()));
+        assert_eq!(applet.armed, None);
         assert_eq!(applet.action_status, "Preview: actions are off");
     }
 }

@@ -44,11 +44,13 @@ PlasmaExtras.Representation {
                 }
             }
             PlasmaComponents3.Switch {
-                visible: root.showAccount && root.view.syncs.length > 0
+                visible: root.showAccount && root.view.actions.toggleAll
                 checked: root.view.anyRunning === true
                 text: i18n("Syncing")
+                PlasmaComponents3.ToolTip.text: root.view.actions.toggleAll ? root.view.actions.toggleAll.hint : ""
+                PlasmaComponents3.ToolTip.visible: hovered && PlasmaComponents3.ToolTip.text !== ""
                 onToggled: {
-                    root.toggleAll()
+                    root.runButton(root.view.actions.toggleAll)
                     // Pressing the switch replaces the binding; the core's state decides.
                     checked = Qt.binding(() => root.view.anyRunning === true)
                 }
@@ -77,7 +79,7 @@ PlasmaExtras.Representation {
             spacing: Kirigami.Units.smallSpacing
 
             PlasmaExtras.PlaceholderMessage {
-                visible: !root.showAccount && root.view.offer !== ""
+                visible: !root.showAccount && root.view.actions.offer
                 Layout.fillWidth: true
                 iconName: root.stateIcons[root.view.kind] || "state-information"
                 text: root.view.offerText || ""
@@ -85,13 +87,13 @@ PlasmaExtras.Representation {
                 helpfulAction: Kirigami.Action {
                     icon.name: "network-connect"
                     text: root.view.offerText || ""
-                    onTriggered: root.login()
+                    onTriggered: root.runButton(root.view.actions.offer)
                 }
             }
             // The state in full when there is nothing to offer, e.g. why it
             // could not be read.
             PlasmaComponents3.Label {
-                visible: !root.showAccount && root.view.offer === "" && text !== ""
+                visible: !root.showAccount && !root.view.actions.offer && text !== ""
                 text: root.view.kindText || ""
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
@@ -168,7 +170,7 @@ PlasmaExtras.Representation {
                             PlasmaComponents3.Button {
                                 required property var modelData
                                 text: modelData.label
-                                onClicked: root.act(modelData.args)
+                                onClicked: root.runButton(modelData)
                                 PlasmaComponents3.ToolTip.text: modelData.hint
                                 PlasmaComponents3.ToolTip.visible: hovered && modelData.hint !== ""
                             }
@@ -201,17 +203,21 @@ PlasmaExtras.Representation {
                     title: modelData.title
                     meta: modelData.meta
                     toggleIcon: modelData.paused ? "media-playback-start" : "media-playback-pause"
-                    toggleText: modelData.paused ? i18n("Resume") : i18n("Pause")
-                    onToggle: root.toggleSync(modelData)
-                    onOpen: root.openFolder(modelData.local)
-                    onRemove: root.removeSync(modelData)
+                    toggle: modelData.actions.toggle
+                    open: modelData.actions.open
+                    remove: modelData.actions.remove
+                    onToggled: root.runButton(modelData.actions.toggle)
+                    onOpened: root.runButton(modelData.actions.open)
+                    onRemoved: root.confirmRemove(modelData.key, modelData.actions.remove)
                 }
             }
             PlasmaComponents3.Button {
-                visible: root.showAccount
+                visible: root.showAccount && root.view.actions.addSync
                 icon.name: "list-add"
-                text: i18n("Add sync…")
-                onClicked: root.addSync()
+                text: root.view.actions.addSync ? root.view.actions.addSync.label : ""
+                onClicked: root.runButton(root.view.actions.addSync)
+                PlasmaComponents3.ToolTip.text: root.view.actions.addSync ? root.view.actions.addSync.hint : ""
+                PlasmaComponents3.ToolTip.visible: hovered
             }
 
             Kirigami.Heading {
@@ -230,24 +236,30 @@ PlasmaExtras.Representation {
                     title: modelData.title
                     meta: modelData.meta
                     toggleIcon: "configure"
-                    toggleText: i18n("Change schedule and versions")
-                    onToggle: root.editBackup(modelData)
-                    onOpen: root.openFolder(modelData.local)
-                    onRemove: root.removeBackup(modelData)
+                    toggle: modelData.actions.edit
+                    open: modelData.actions.open
+                    remove: modelData.actions.remove
+                    onToggled: root.runButton(modelData.actions.edit)
+                    onOpened: root.runButton(modelData.actions.open)
+                    onRemoved: root.confirmRemove(modelData.key, modelData.actions.remove)
                 }
             }
             PlasmaComponents3.Button {
-                visible: root.showAccount
+                visible: root.showAccount && root.view.actions.addBackup
                 icon.name: "list-add"
-                text: i18n("Add backup…")
-                onClicked: root.addBackup()
+                text: root.view.actions.addBackup ? root.view.actions.addBackup.label : ""
+                onClicked: root.runButton(root.view.actions.addBackup)
+                PlasmaComponents3.ToolTip.text: root.view.actions.addBackup ? root.view.actions.addBackup.hint : ""
+                PlasmaComponents3.ToolTip.visible: hovered
             }
 
             PlasmaComponents3.Button {
-                visible: root.showAccount
+                visible: root.showAccount && root.view.actions.openWeb
                 icon.name: "internet-services"
-                text: i18n("Open MEGA in the browser")
-                onClicked: root.openWeb()
+                text: root.view.actions.openWeb ? root.view.actions.openWeb.label : ""
+                onClicked: root.runButton(root.view.actions.openWeb)
+                PlasmaComponents3.ToolTip.text: root.view.actions.openWeb ? root.view.actions.openWeb.hint : ""
+                PlasmaComponents3.ToolTip.visible: hovered
                 Layout.topMargin: Kirigami.Units.largeSpacing
             }
 

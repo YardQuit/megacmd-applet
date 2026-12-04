@@ -7,15 +7,21 @@
         PATH; it must be an absolute folder whose name has no ":".
 
     megacmd-applet status [--timeout S] [--preview NAME]
+                          [--terminal COMMAND] [--sync-folder FOLDER]
+                          [--backup-folder FOLDER]
                           [--home PATH] [--fixture FILE]
                           [--state FILE] [--fresh] [--no-notices]
         Print the view (see view.py) as one JSON object and exit 0, also
         when MEGAcmd, the MEGAcmd folder or the saved state cannot be read
-        ("ok" is false then). --preview shows the saved state
-        fixtures/NAME.json (NAME of letters, digits, "-" and "_") for the
-        home folder /home/user. Notices are taken from the state file, so
-        each is printed once; previews keep their own file, apart from the
-        live one, and start it afresh when a different NAME is shown.
+        ("ok" is false then). Each mega-* command may take S seconds, and
+        all of them together at most megacmd.STATUS_DEADLINE. --preview
+        shows the saved state fixtures/NAME.json (NAME of letters, digits,
+        "-" and "_") for the home folder /home/user, with " (preview)"
+        after each notice's title. Notices are taken from the state file,
+        so each is printed once; previews keep their own file, apart from
+        the live one, and start it afresh when a different NAME is shown.
+        --terminal, --sync-folder and --backup-folder are the applet's
+        settings that go into the view's buttons for the guided dialogs.
         For tests: --fixture shows a saved state from any file, --home sets
         the home folder shortened to "~", --state names another state file,
         --fresh forgets what it recorded and --no-notices leaves it alone.
@@ -33,6 +39,9 @@
 
     megacmd-applet open-folder PATH
         Open the local folder PATH (absolute, existing) in the file manager.
+
+    megacmd-applet open-web
+        Open MEGA's web app in the browser.
 
     megacmd-applet guided [--terminal COMMAND] NAME -- [ARG...]
         Open a guided dialog (mega-account-login, mega-add-sync,
@@ -58,6 +67,8 @@ FIXTURES = pathlib.Path(__file__).resolve().parent.parent.parent / "fixtures"
 PREVIEW_NAME = re.compile(r"[A-Za-z0-9_-]+")
 # The home folder the saved states in FIXTURES are written for.
 PREVIEW_HOME = "/home/user"
+# What follows the title of a notice taken from a previewed saved state.
+PREVIEW_TITLE = "{} (preview)"
 
 
 def preview_path(name):
@@ -94,7 +105,11 @@ def status_command(args):
         except OSError as error:
             note = f"Could not keep the notification state: {error.strerror or error}"
             status["error"] = " ".join(text for text in (status.get("error"), note) if text)
-    print(json.dumps(view.build_view(status, home, found)))
+    if args.preview is not None:
+        found = [{**notice, "title": PREVIEW_TITLE.format(notice["title"])} for notice in found]
+    settings = {"terminal": args.terminal, "syncFolder": args.sync_folder, "backupFolder": args.backup_folder,
+                "preview": args.preview is not None}
+    print(json.dumps(view.build_view(status, home, found, settings)))
     return 0
 
 
@@ -107,6 +122,9 @@ def parser():
     status = commands.add_parser("status", help="print the state as JSON")
     status.add_argument("--timeout", type=float, default=20, help="seconds each mega-* command may take")
     status.add_argument("--preview", metavar="NAME", help="show the saved state fixtures/NAME.json")
+    status.add_argument("--terminal", default="", help="command the guided dialogs open in")
+    status.add_argument("--sync-folder", default="/", help="MEGA folder the add-sync dialog suggests")
+    status.add_argument("--backup-folder", default="/Backups", help="MEGA folder the add-backup dialog suggests")
     status.add_argument("--home", default=os.path.expanduser("~"), help="home folder shortened to ~")
     status.add_argument("--fixture", help="print this saved state instead of MEGAcmd's")
     status.add_argument("--state", help="notification state file")
@@ -123,6 +141,7 @@ def parser():
     resolve.add_argument("choice", choices=[name for name, _, _ in model.CHOICES])
     resolve.add_argument("version")
     commands.add_parser("open-folder", help="open a local folder in the file manager").add_argument("path")
+    commands.add_parser("open-web", help="open MEGA's web app in the browser")
 
     guided = commands.add_parser("guided", help="open a guided dialog in a terminal")
     guided.add_argument("--terminal", help="command that runs a program in a terminal")
@@ -150,6 +169,8 @@ def run_action(args, argv):
         actions.resolve_issue(args.issue_id, args.choice, args.version)
     elif args.command == "open-folder":
         actions.open_folder(args.path)
+    elif args.command == "open-web":
+        actions.open_web()
     elif args.command == "guided":
         if not follows_dashes(args.args, argv):
             raise actions.ActionError("Put -- before the dialog's arguments")

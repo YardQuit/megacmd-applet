@@ -32,14 +32,12 @@ export class Notifier {
      *
      * @param {{title: string, body: string, urgency: string, icon: string}} notice -
      *   a notice from the core's view
-     * @param {boolean} preview - whether the notice comes from a preview, which
-     *   its title then says
      */
-    show(notice, preview) {
+    show(notice) {
         const title = String(notice.title);
         const notification = new MessageTray.Notification({
             source: this._ensureSource(),
-            title: preview ? _('%s (preview)').format(title) : title,
+            title,
             body: String(notice.body),
             gicon: new Gio.ThemedIcon({name: NOTICE_ICONS[notice.icon] ?? NOTICE_ICONS.error}),
             urgency: notice.urgency === 'critical' ? MessageTray.Urgency.CRITICAL : MessageTray.Urgency.NORMAL,

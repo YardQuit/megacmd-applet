@@ -189,6 +189,12 @@ class SyncIssueNoticeTests(CheckedTestCase):
         self.assertEqual([n["title"] for n in first], ["MEGA: 2 files are not syncing"])
         self.assertEqual(self.take(fixture("sync-issues.json")), [])
 
+    def test_an_issue_under_a_new_id_is_not_reported_again(self):
+        self.take(fixture("sync-issues.json"))
+        renewed = fixture("sync-issues.json")
+        renewed["issues"] = [dict(issue, id=f"renewed-{issue['id']}") for issue in renewed["issues"]]
+        self.assertEqual(self.take(renewed), [])
+
     def test_issues_that_could_not_be_read_keep_what_was_reported(self):
         self.take(fixture("sync-issues.json"))
         for part in ("sync issues", "syncs"):

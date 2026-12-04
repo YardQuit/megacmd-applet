@@ -196,6 +196,53 @@ class ViewTests(CheckedTestCase):
         shown = view.build_view(fixture("logged-out.json"), HOME)
         self.assertEqual((shown["offer"], shown["offerText"]), ("login", "Log in to MEGA"))
 
+    def test_sync_rows_carry_their_buttons(self):
+        shown = view.build_view(fixture("ok.json"), HOME)
+        sync = shown["syncs"][0]
+        actions = sync["actions"]
+        self.assertEqual(actions["toggle"]["args"], ["resume" if sync["paused"] else "pause", sync["id"]])
+        self.assertEqual(actions["remove"]["args"], ["remove-sync", sync["id"]])
+        self.assertEqual(actions["open"]["args"], ["open-folder", sync["local"]])
+        self.assertTrue(actions["remove"]["confirm"])
+        self.assertEqual((actions["toggle"]["confirm"], actions["toggle"]["dialog"]), ("", False))
+        paused = view.sync_row(dict(fixture("ok.json")["syncs"][0], runState="Disabled"), HOME)["actions"]["toggle"]
+        self.assertEqual((paused["label"], paused["args"][0]), ("Resume", "resume"))
+
+    def test_backup_rows_carry_their_buttons(self):
+        backup = fixture("ok.json")["backups"][0]
+        actions = view.backup_row(dict(backup, period="6h", maxBackups=3), HOME, "foot -e")["actions"]
+        self.assertEqual(actions["edit"]["args"],
+                         ["guided", "--terminal=foot -e", "mega-edit-backup", "--", str(backup["tag"]), "6h", "3"])
+        self.assertTrue(actions["edit"]["dialog"])
+        self.assertEqual(actions["remove"]["args"], ["remove-backup", str(backup["tag"])])
+        self.assertTrue(actions["remove"]["confirm"])
+        unlimited = view.backup_row(dict(backup, period="", maxBackups=0), HOME)["actions"]["edit"]["args"]
+        self.assertEqual(unlimited, ["guided", "mega-edit-backup", "--", str(backup["tag"]), "", ""])
+
+    def test_the_panel_buttons_follow_the_state_and_settings(self):
+        settings = {"terminal": "kgx --", "syncFolder": "/Sync", "backupFolder": "/Copies"}
+        actions = view.build_view(fixture("ok.json"), HOME, settings=settings)["actions"]
+        self.assertEqual(actions["addSync"]["args"], ["guided", "--terminal=kgx --", "mega-add-sync", "--", "/Sync"])
+        self.assertEqual(actions["addBackup"]["args"][-1], "/Copies")
+        self.assertTrue(actions["addSync"]["dialog"] and actions["addBackup"]["dialog"])
+        self.assertEqual(actions["openWeb"]["args"], ["open-web"])
+        self.assertEqual((actions["toggleAll"]["label"], actions["toggleAll"]["args"]),
+                         ("Pause all syncing", ["toggle-all"]))
+        self.assertIsNone(actions["offer"])
+        paused = view.build_view(fixture("paused.json"), HOME)["actions"]["toggleAll"]
+        self.assertEqual(paused["label"], "Resume all syncing")
+        offer = view.build_view(fixture("logged-out.json"), HOME)["actions"]
+        self.assertEqual((offer["offer"]["label"], offer["offer"]["args"]),
+                         ("Log in to MEGA", ["guided", "mega-account-login", "--"]))
+        self.assertIsNone(offer["toggleAll"])
+
+    def test_attention_and_preview_note_come_from_the_core(self):
+        self.assertTrue(view.build_view(fixture("sync-error.json"), HOME)["attention"])
+        self.assertFalse(view.build_view(fixture("ok.json"), HOME)["attention"])
+        self.assertEqual(view.build_view(fixture("ok.json"), HOME)["actionsOff"], "")
+        previewed = view.build_view(fixture("ok.json"), HOME, settings={"preview": True})
+        self.assertEqual(previewed["actionsOff"], model.ACTIONS_OFF_TEXT)
+
     def test_view_keeps_the_notices_it_is_given(self):
         notice = {"title": "t", "body": "b", "urgency": "normal", "icon": "cloud"}
         self.assertEqual(view.build_view(fixture("ok.json"), HOME, [notice])["notices"], [notice])
@@ -247,7 +294,8 @@ class SyncIssueTests(CheckedTestCase):
 
     def test_each_issue_is_reported_once_without_its_name_or_folder(self):
         found = [problem for problem in model.problems(self.status) if problem["kind"] == "issue"]
-        self.assertEqual([problem["key"] for problem in found], ["issue:issue001", "issue:issue002"])
+        self.assertEqual([problem["key"] for problem in found],
+                         [model.issue_key(self.conflict), model.issue_key(self.unreadable)])
         self.assertEqual(found[0]["title"], "MEGA: a file has two different copies")
         for problem in found:
             for word in ("Budget", "Notes", "Documents"):
@@ -258,12 +306,21 @@ class SyncIssueTests(CheckedTestCase):
         shown = view.build_view(self.status, HOME)
         row = shown["issues"][0]
         self.assertEqual((row["key"], row["title"], row["syncTitle"]),
-                         ("issue:issue001", "Budget.ods", "~/Documents ↔ /Sync/Documents"))
+                         (model.issue_key(self.conflict), "Budget.ods", "~/Documents ↔ /Sync/Documents"))
         version = model.issue_version(self.conflict)
         self.assertEqual([action["args"] for action in row["actions"]],
                          [["resolve", "issue001", choice, version] for choice in ("both", "local", "cloud")])
         self.assertTrue(all(action["label"] and action["hint"] for action in row["actions"]))
         self.assertEqual((shown["kindText"], shown["issuesMoreText"]), (model.ISSUES_TEXT, ""))
+
+    def test_an_issue_under_a_new_id_keeps_its_key(self):
+        renamed = dict(self.conflict, id="issue099")
+        self.assertEqual(model.issue_key(renamed), model.issue_key(self.conflict))
+        self.assertEqual(model.issue_key(self.conflict), f"issue:sync001:{model.issue_version(self.conflict)}")
+        self.status["issues"] = [renamed]
+        keys = [problem["key"] for problem in model.problems(self.status) if problem["kind"] == "issue"]
+        self.assertEqual(keys, [model.issue_key(self.conflict)])
+        self.assertEqual(view.build_view(self.status, HOME)["issues"][0]["key"], model.issue_key(self.conflict))
 
     def test_another_issue_gets_a_button_that_opens_its_folder(self):
         row = view.build_view(self.status, HOME)["issues"][1]

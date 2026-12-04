@@ -19,6 +19,9 @@ var ICON_REMOVE = "󰆴"
 // Glyph of each notice icon the shared core names (see notices.py).
 var NOTICE = { error: ICON_ERROR, off: ICON_OFF, cloud: ICON_CLOUD }
 
+// Glyph of each row that runs a button of the core's view, by keyboard target.
+var ACTION = { login: ICON_LOGIN, addSync: ICON_ADD, addBackup: ICON_ADD, web: ICON_WEB }
+
 // Small badge drawn on the cloud for a state the shared core names.
 function badgeGlyph(kind) {
   if (kind === "error" || kind === "warning" || kind === "missing") return "\uf12a"

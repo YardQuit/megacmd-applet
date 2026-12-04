@@ -118,17 +118,10 @@ Panel {
     function setPanelOpen(panel, open) {}
     function refresh() {}
     function preview(name) {}
+    readonly property var actions: ({})
+    readonly property string actionsOff: ""
     function toggleAll() {}
-    function toggleSync(sync) {}
-    function removeSync(sync) {}
-    function removeBackup(backup) {}
-    function editBackup(backup) {}
-    function addSync() {}
-    function addBackup() {}
-    function login() {}
-    function openFolder(path) {}
-    function runIssueAction(args) {}
-    function openWeb() {}
+    function runButton(button) {}
   }
 
   ShellIpc {
@@ -189,16 +182,12 @@ Panel {
       onMoveRequested: function(dx, dy) {
         if (dy !== 0 || !root.nav.cursorActive) root.nav.move(dy)
       }
-      onActivateRequested: if (root.nav.cursorActive) root.nav.activate(root.nav.cursorTarget)
+      onActivateRequested: root.nav.activateCursor()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onDeleteRequested: if (root.nav.cursorActive) root.nav.requestRemove(root.nav.cursorTarget)
+      onDeleteRequested: root.nav.removeCursor()
       onTextKey: function(t, modifiers) {
-        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-        if (t === "r" || t === "R") mega.refresh()
-        else if (t === "o" || t === "O") root.nav.openTarget(root.nav.cursorTarget)
-        else if (t === "s" || t === "S") root.nav.editTarget(root.nav.cursorTarget)
-        else if (t === "p" || t === "P") mega.toggleAll()
+        if (!(modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) root.nav.handleText(t)
       }
 
       Flickable {
@@ -245,7 +234,7 @@ Panel {
               trailingControl: Component {
                 ToggleSwitch {
                   id: syncSwitch
-                  visible: mega.ready && mega.syncs.length > 0
+                  visible: root.nav.targets.indexOf("header") >= 0
                   checked: mega.anyRunning
                   busy: mega.busy
                   hasCursor: header.ringVisible
@@ -255,7 +244,7 @@ Panel {
 
                   PanelToolTip {
                     visible: syncSwitch.containsMouse
-                    text: mega.anyRunning ? "Pause all syncing" : "Resume all syncing"
+                    text: mega.actions.toggleAll ? mega.actions.toggleAll.label : ""
                     fontFamily: hero.fontFamily
                   }
                 }
@@ -278,12 +267,12 @@ Panel {
           }
 
           ActionRow {
-            visible: !mega.ready && mega.offer !== ""
+            visible: !mega.ready && !!mega.actions.offer
             width: parent.width
             target: "login"
-            glyph: Glyphs.ICON_LOGIN
             title: mega.offerText
             meta: mega.offerHint
+            button: mega.actions.offer
           }
 
           Column {
@@ -316,7 +305,7 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: "NOT SYNCING"; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader { text: root.nav.headings.issues; foreground: root.foreground; fontFamily: root.fontFamily }
 
             Repeater {
               model: mega.issues
@@ -346,7 +335,7 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: "SYNC FOLDERS"; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader { text: root.nav.headings.syncs; foreground: root.foreground; fontFamily: root.fontFamily }
 
             Repeater {
               model: mega.syncs
@@ -354,23 +343,20 @@ Panel {
                 required property var modelData
                 required property int index
                 width: parent.width
-                target: "sync:" + index
-                itemKey: modelData.key
+                target: modelData.key
+                actions: modelData.actions
+                paused: modelData.paused
                 iconKind: modelData.kind
                 iconColour: modelData.badgeColour
                 title: modelData.title
                 meta: modelData.meta
-                toggleGlyph: modelData.paused ? Glyphs.ICON_RESUME : Glyphs.ICON_PAUSE
-                toggleTip: modelData.paused ? "Resume" : "Pause"
               }
             }
 
             ActionRow {
               width: parent.width
               target: "addSync"
-              glyph: Glyphs.ICON_ADD
-              title: "Add sync…"
-              meta: "Keep a local folder and a MEGA folder the same"
+              button: mega.actions.addSync
             }
           }
 
@@ -381,7 +367,7 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: "BACKUPS"; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader { text: root.nav.headings.backups; foreground: root.foreground; fontFamily: root.fontFamily }
 
             Repeater {
               model: mega.backups
@@ -389,22 +375,19 @@ Panel {
                 required property var modelData
                 required property int index
                 width: parent.width
-                target: "backup:" + index
-                itemKey: modelData.key
+                target: modelData.key
+                actions: modelData.actions
                 glyph: Glyphs.ICON_BACKUP
                 glyphColor: root.stateColors[modelData.badgeColour] || root.foreground
                 title: modelData.title
                 meta: modelData.meta
-                toggleGlyph: ""
               }
             }
 
             ActionRow {
               width: parent.width
               target: "addBackup"
-              glyph: Glyphs.ICON_ADD
-              title: "Add backup…"
-              meta: "Scheduled, versioned copies of a local folder in MEGA"
+              button: mega.actions.addBackup
             }
           }
 
@@ -414,9 +397,7 @@ Panel {
             visible: mega.ready
             width: parent.width
             target: "web"
-            glyph: Glyphs.ICON_WEB
-            title: "Open mega.nz"
-            meta: "Files, shares and account settings in the browser"
+            button: mega.actions.openWeb
           }
         }
       }
@@ -427,9 +408,12 @@ Panel {
   component ActionRow: CursorSurface {
     id: actionRow
     property string target: ""
-    property string glyph: ""
-    property string title: ""
-    property string meta: ""
+    // The core's button this row runs; the row shows its label and hint
+    // unless given a title and meta.
+    property var button: null
+    property string glyph: Glyphs.ACTION[target] || ""
+    property string title: button ? String(button.label || "") : ""
+    property string meta: button ? String(button.hint || "") : ""
 
     hasCursor: root.nav.hasCursor(target)
     foreground: root.foreground
@@ -472,16 +456,17 @@ Panel {
   component ItemRow: CursorSurface {
     id: itemRow
     property string target: ""
-    property string itemKey: ""
+    // The sync's or backup's buttons {toggle, edit, open, remove}.
+    property var actions: null
+    // True for a paused sync, whose toggle resumes it.
+    property bool paused: false
     property string iconKind: ""
     property string iconColour: ""
     property string glyph: ""
     property color glyphColor: root.foreground
     property string title: ""
     property string meta: ""
-    property string toggleGlyph: ""
-    property string toggleTip: ""
-    readonly property bool armed: itemKey !== "" && root.nav.pendingRemove === itemKey
+    readonly property bool armed: root.nav.pendingRemove === target
 
     hasCursor: root.nav.hasCursor(target)
     foreground: root.foreground
@@ -526,14 +511,14 @@ Panel {
         id: itemContent
         title: itemRow.title
         titleElide: Text.ElideMiddle
-        meta: itemRow.armed ? "Press remove again to stop it (files stay where they are)" : itemRow.meta
+        meta: itemRow.armed ? itemRow.actions.remove.confirm : itemRow.meta
         metaColor: itemRow.armed ? root.urgent : root.dim
       }
 
       PanelActionButton {
-        visible: itemRow.toggleGlyph !== ""
-        iconText: itemRow.toggleGlyph
-        tooltipText: itemRow.toggleTip
+        visible: !!itemRow.actions.toggle
+        iconText: itemRow.paused ? Glyphs.ICON_RESUME : Glyphs.ICON_PAUSE
+        tooltipText: itemRow.actions.toggle ? itemRow.actions.toggle.label : ""
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
@@ -541,9 +526,9 @@ Panel {
       }
 
       PanelActionButton {
-        visible: String(itemRow.target).indexOf("backup:") === 0
+        visible: !!itemRow.actions.edit
         iconText: Glyphs.ICON_SETTINGS
-        tooltipText: "Schedule and versions"
+        tooltipText: itemRow.actions.edit ? itemRow.actions.edit.label : ""
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
@@ -552,7 +537,7 @@ Panel {
 
       PanelActionButton {
         iconText: Glyphs.ICON_FOLDER
-        tooltipText: "Open folder"
+        tooltipText: itemRow.actions.open.label
         foreground: root.foreground
         fontFamily: root.fontFamily
         Layout.alignment: Qt.AlignVCenter
@@ -561,7 +546,7 @@ Panel {
 
       PanelActionButton {
         iconText: Glyphs.ICON_REMOVE
-        tooltipText: itemRow.armed ? "Click again to remove" : "Remove"
+        tooltipText: itemRow.armed ? itemRow.actions.remove.confirm : itemRow.actions.remove.label
         foreground: itemRow.armed ? root.urgent : root.foreground
         hoverColor: root.urgent
         fontFamily: root.fontFamily
@@ -607,8 +592,7 @@ Panel {
   component IssueBlock: Column {
     id: issueBlock
     property var issue: ({})
-    readonly property var details: [String(issue.text || "")].concat(issue.lines || [])
-                                   .filter(function(t) { return t !== "" })
+    readonly property var details: root.nav.issueDetails(issue)
 
     spacing: Style.space(2)
 
@@ -679,7 +663,7 @@ Panel {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: mega.runIssueAction(issueButton.modelData.args)
+            onClicked: mega.runButton(issueButton.modelData)
           }
 
           PanelToolTip {

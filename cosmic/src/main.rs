@@ -5,6 +5,7 @@ mod app;
 mod config;
 mod core;
 mod model;
+mod notify;
 mod popup;
 
 fn main() -> cosmic::iced::Result {

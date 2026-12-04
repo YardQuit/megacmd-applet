@@ -16,7 +16,7 @@ PlasmoidItem {
     id: root
 
     // Shown until the first status arrives: nothing known yet, nothing offered.
-    property var view: ({ ok: false, kind: "unknown", kindText: "", offer: "", syncs: [], backups: [] })
+    property var view: ({ ok: false, kind: "unknown", kindText: "", offer: "", syncs: [], backups: [], actions: {} })
     property string shownJson: ""
     property string actionStatus: ""
     property string armedKey: ""
@@ -39,8 +39,7 @@ PlasmoidItem {
     readonly property var noticeIcons: ({ error: "state-error", off: "state-offline", cloud: "cloudstatus" })
 
     Plasmoid.icon: "cloudstatus"
-    Plasmoid.status: ["error", "warning", "missing"].indexOf(view.kind) >= 0 ? PlasmaCore.Types.NeedsAttentionStatus
-                                                                             : PlasmaCore.Types.ActiveStatus
+    Plasmoid.status: view.attention === true ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: i18n("MEGA")
     toolTipSubText: view.kindText || ""
     toolTipTextFormat: Text.PlainText
@@ -66,18 +65,23 @@ PlasmoidItem {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
 
-    // Runs the core's command line with ARGS; DONE(exitCode, stdout, stderr) follows.
+    // Runs the core's command line with ARGS; DONE(exitCode, stdout, stderr)
+    // follows. False, with nothing run, while the same command line is still
+    // running.
     function core(args, done) {
         var dir = Plasmoid.configuration.megacmdDir
         var folder = dir ? ["--megacmd-dir=" + dir] : []
         var command = ["python3", "-I", coreDir + "/bin/megacmd-applet"].concat(folder, args).map(shellQuote).join(" ")
+        if (command in runner.callbacks) return false
         runner.callbacks[command] = done
         runner.connectSource(command)
+        return true
     }
 
     // The view shown when the core itself could not run or printed no view.
     function failedView(text) {
-        return { ok: false, kind: "unknown", kindText: text, badgeColour: "orange", offer: "", syncs: [], backups: [] }
+        return { ok: false, kind: "unknown", kindText: text, badgeColour: "orange", offer: "", syncs: [], backups: [],
+                 actions: {}, attention: false, actionsOff: "" }
     }
 
     // The view from a finished status run, or a failed view when there is none.
@@ -103,18 +107,24 @@ PlasmoidItem {
         var preview = previewName
         var args = ["status", "--timeout", "20"]
         if (preview !== "") args.push("--preview=" + preview)
-        core(args, function(exitCode, stdout, stderr) {
+        var settings = { terminal: "--terminal=", syncFolder: "--sync-folder=", backupFolder: "--backup-folder=" }
+        for (var name in settings) {
+            var value = Plasmoid.configuration[name]
+            if (value) args.push(settings[name] + value)
+        }
+        var started = core(args, function(exitCode, stdout, stderr) {
             statusRunning = false
             var data = readView(exitCode, stdout, stderr)
             var notices = data.notices || []
             delete data.notices
             if (preview === previewName) showView(data)
-            for (var i = 0; i < notices.length; i++) notify(notices[i], preview !== "")
+            for (var i = 0; i < notices.length; i++) notify(notices[i])
             if (statusPending) {
                 statusPending = false
                 refresh()
             }
         })
+        if (!started) statusRunning = false
     }
 
     // Replaces the view only when it changed, so the popup is not rebuilt
@@ -127,21 +137,14 @@ PlasmoidItem {
     }
 
     // Shows a notice from the core; activating it opens the popup.
-    function notify(notice, preview) {
+    function notify(notice) {
         var title = String(notice.title)
         noticeComponent.createObject(root, {
-            title: preview ? i18n("%1 (preview)", title) : title,
+            title: title,
             text: plainText(String(notice.body)),
             iconName: noticeIcons[notice.icon] || noticeIcons.error,
             urgency: notice.urgency === "critical" ? Notification.HighUrgency : Notification.NormalUrgency
         }).sendEvent()
-    }
-
-    // False, with a note in the popup, while a preview is shown.
-    function actionsAllowed() {
-        if (previewName === "") return true
-        showActionStatus(i18n("Preview: actions are off"))
-        return false
     }
 
     function showActionStatus(text) {
@@ -149,34 +152,36 @@ PlasmoidItem {
         actionStatusTimer.restart()
     }
 
-    // Runs a core action unless a preview is shown.
-    function act(args) {
-        if (actionsAllowed()) run(args, true)
-    }
-
-    // Runs a core action and shows why it failed. SETTLE refreshes at once
+    // Runs the view's BUTTON through the core as given. Refused, with the
+    // view's note in the popup, while a preview is shown. When the button
+    // opens a guided dialog and the core started it, the state is then
+    // checked now and then, as the dialog runs on its own. Refreshes at once
     // and again a little later, as MEGAcmd applies changes after a moment.
-    function run(args, settle) {
-        core(args, function(exitCode, stdout, stderr) {
+    function runButton(button) {
+        if (view.actionsOff) {
+            showActionStatus(view.actionsOff)
+            return
+        }
+        core(button.args, function(exitCode, stdout, stderr) {
             if (exitCode !== 0) showActionStatus(stderr.trim() || i18n("MEGA command failed"))
-            if (settle) {
-                refresh()
-                settleTimer.restart()
+            else if (button.dialog) {
+                guidedRefresh.checks = 0
+                guidedRefresh.restart()
             }
+            refresh()
+            settleTimer.restart()
         })
     }
 
-    function toggleSync(sync) { act([sync.paused ? "resume" : "pause", "--", sync.id]) }
-    function toggleAll() { act(["toggle-all"]) }
-    function removeSync(sync) { confirmRemove(sync.key, ["remove-sync", "--", sync.id]) }
-    function removeBackup(backup) { confirmRemove(backup.key, ["remove-backup", "--", backup.tag]) }
-
-    // The first press arms the item KEY's remove button for a few seconds;
-    // a second press while armed runs the core action ARGS.
-    function confirmRemove(key, args) {
-        if (armedKey === key) {
+    // The first press of a remove BUTTON arms the item KEY for a few
+    // seconds and shows the button's confirm text; a second press while
+    // armed runs it.
+    function confirmRemove(key, button) {
+        if (view.actionsOff) {
+            showActionStatus(view.actionsOff)
+        } else if (armedKey === key) {
             disarm()
-            act(args)
+            runButton(button)
         } else {
             armedKey = key
             armTimer.restart()
@@ -188,29 +193,6 @@ PlasmoidItem {
         armedKey = ""
     }
 
-    // Opens a guided dialog in a terminal, then keeps checking for a while,
-    // as it runs on its own.
-    function guided(name, args) {
-        if (!actionsAllowed()) return
-        var terminal = Plasmoid.configuration.terminal
-        run(["guided"].concat(terminal ? ["--terminal=" + terminal] : [], [name, "--"], args || []), true)
-        guidedRefresh.checks = 0
-        guidedRefresh.restart()
-    }
-
-    function login() { guided("mega-account-login") }
-    function addSync() { guided("mega-add-sync", [Plasmoid.configuration.syncFolder]) }
-    function addBackup() { guided("mega-add-backup", [Plasmoid.configuration.backupFolder]) }
-    function editBackup(backup) {
-        guided("mega-edit-backup", [backup.tag, backup.period, backup.maxBackups ? String(backup.maxBackups) : ""])
-    }
-
-    function openFolder(path) {
-        if (actionsAllowed()) run(["open-folder", path], false)
-    }
-
-    function openWeb() { Qt.openUrlExternally("https://mega.nz/fm") }
-
     P5Support.DataSource {
         id: runner
         engine: "executable"
@@ -221,6 +203,11 @@ PlasmoidItem {
             disconnectSource(source)
             if (done) done(data["exit code"], String(data.stdout || ""), String(data.stderr || ""))
         }
+    }
+
+    // Stops the core processes still running.
+    Component.onDestruction: {
+        for (var source in runner.callbacks) runner.disconnectSource(source)
     }
 
     Component {

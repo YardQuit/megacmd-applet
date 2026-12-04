@@ -1,3 +1,11 @@
+megacmd-applet (0.5.0-1) unstable; urgency=medium
+
+  * The core gives every desktop its buttons; a file that is not syncing is
+    reported once, also after MEGAcmd looks at its syncs again.
+  * The COSMIC applet sends notifications without notify-rust.
+
+ -- YardQuit <yardquit@pm.me>  Fri, 04 Dec 2026 12:00:00 +0000
+
 megacmd-applet (0.4.0-1) unstable; urgency=medium
 
   * New megacmd-applet-quickshell package: the applet for QuickShell bars.

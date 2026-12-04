@@ -1,5 +1,7 @@
 # build.yml: test, build the release files and the Fedora, Ubuntu and Arch
-# packages, and publish them all for a version tag.
+# packages, and publish them all for a version tag. Actions and container
+# images are pinned; a new image digest comes from
+#   skopeo inspect --raw docker://IMAGE:TAG | sha256sum
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: Build
 
@@ -16,7 +18,7 @@ jobs:
   dist:
     name: Tests and release files
     runs-on: ubuntu-24.04
-    container: registry.fedoraproject.org/fedora:45
+    container: registry.fedoraproject.org/fedora:45@sha256:fe6ef4b1c3ea4d14ef8e6c3ea7f37626a77929d2fd763bda45753361509823ef
     steps:
       - name: Install the build tools
         run: >-
@@ -49,13 +51,13 @@ jobs:
       matrix:
         include:
           - distro: fedora
-            image: registry.fedoraproject.org/fedora:45
+            image: registry.fedoraproject.org/fedora:45@sha256:fe6ef4b1c3ea4d14ef8e6c3ea7f37626a77929d2fd763bda45753361509823ef
             tools: dnf -y -q install git tar
           - distro: ubuntu
-            image: docker.io/library/ubuntu:26.04
+            image: docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
             tools: apt-get update -qq && apt-get install -y -qq git tar
           - distro: arch
-            image: docker.io/library/archlinux:latest
+            image: docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
             tools: pacman -Syu --noconfirm --needed git tar
     steps:
       - name: Install the tools the checkout needs

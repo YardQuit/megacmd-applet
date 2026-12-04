@@ -1,7 +1,8 @@
 # test_versions.py: tests that every package states the same version.
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The version is set in manifest.json; the KDE, GNOME and COSMIC metadata and
-the Fedora, Debian and Arch packaging state it again, and must match."""
+"""The version is set in manifest.json; the KDE, GNOME and COSMIC metadata (and
+Cargo.lock) and the Fedora, Debian and Arch packaging state it again, and must
+match."""
 
 import json
 import pathlib
@@ -33,6 +34,12 @@ class VersionTest(unittest.TestCase):
     def test_cargo_package_matches_manifest(self):
         cargo = (ROOT / "cosmic" / "Cargo.toml").read_text()
         match = re.search(r'^\[package\][^\[]*?^version = "([^"]+)"', cargo, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), manifest_version())
+
+    def test_cargo_lock_matches_manifest(self):
+        lock = (ROOT / "cosmic" / "Cargo.lock").read_text()
+        match = re.search(r'^name = "cosmic-applet-megacmd"\nversion = "([^"]+)"', lock, re.MULTILINE)
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), manifest_version())
 

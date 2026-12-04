@@ -11,10 +11,11 @@ Column {
 
   required property var issue
   required property var mega
+  // The panel's PanelNavigator, which explains the issue.
+  required property var nav
   // The bar applet's colours, fonts and sizes (see BarWidget.style).
   required property var style
-  readonly property var details: [String(issue.text || "")].concat(issue.lines || [])
-                                 .filter(function(t) { return t !== "" })
+  readonly property var details: nav.issueDetails(issue)
 
   width: parent ? parent.width : 0
   spacing: 2
@@ -93,7 +94,7 @@ Column {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: block.mega.runIssueAction(button.modelData.args)
+          onClicked: block.mega.runButton(button.modelData)
         }
       }
     }

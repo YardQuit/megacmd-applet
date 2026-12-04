@@ -24,9 +24,17 @@ die() {
   exit 1
 }
 
+# Prints the e-mail address of the MEGA account logged in, as the core reads
+# it from mega-whoami; fails when nobody is logged in.
+account_email() {
+  local email
+  email=$(mega-whoami 2>/dev/null | sed -n 's/^Account e-mail: *//p')
+  [[ -n $email ]] && printf '%s\n' "$email"
+}
+
 # Prints an error and exits unless MEGAcmd is logged in.
 require_login() {
-  mega-whoami >/dev/null 2>&1 || die "MEGAcmd is not logged in. Use \"Log in to MEGA\" in the panel first."
+  account_email >/dev/null || die "MEGAcmd is not logged in. Use \"Log in to MEGA\" in the panel first."
 }
 
 # Lets the user pick a local folder below $HOME; prints its absolute path.

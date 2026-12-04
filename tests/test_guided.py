@@ -97,6 +97,19 @@ class GuidedDialogTests(CheckedTestCase):
         self.assertIn("--value=14", next(line for line in self.fake.calls() if line.startswith("gum input")))
         self.assertEqual(self.mega_calls("mega-backup"), ["mega-backup 7 --period=1d --num-backups=14"])
 
+    def test_a_whoami_without_an_account_counts_as_logged_out(self):
+        self.fake.set("mega-whoami", "Some notice\n", 0)
+        done = self.dialog("mega-add-sync", [f"0|{self.folder}", "0|/Sync/Pictures", "0|"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not logged in", done.stderr)
+        self.assertEqual(self.mega_calls("mega-sync"), [])
+        login = self.dialog("mega-account-login", ["1|"])
+        self.assertNotIn("Already logged in", login.stdout)
+
+    def test_the_login_dialog_names_the_account_logged_in(self):
+        done = self.dialog("mega-account-login", [])
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "Already logged in: user@example.com"))
+
     def test_without_gum_the_dialogs_say_so_and_stop(self):
         tools = tool_dir(self.fake.base, ("dirname", "realpath", "basename", "cat", "sleep", "sed"))
         bare = self.fake.base / "bare"

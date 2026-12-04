@@ -25,15 +25,13 @@ pub struct View {
     pub kind: String,
     /// The overall state in words.
     pub kind_text: String,
-    /// What the popup offers when nobody is logged in: "login", "start" or
-    /// empty for nothing.
-    pub offer: String,
-    /// The label of the offer's button.
-    pub offer_text: String,
-    /// One sentence saying what the offer's button does.
-    pub offer_hint: String,
-    /// Whether any sync runs, so "pause all" applies.
-    pub any_running: bool,
+    /// Whether the panel icon should ask for attention.
+    pub attention: bool,
+    /// While a saved state is shown, the note to show instead of running a
+    /// button; empty when buttons run.
+    pub actions_off: String,
+    /// The buttons of the popup outside the rows.
+    pub actions: PanelActions,
     /// The storage line, such as "860 GB of 2.00 TB (42%)".
     pub usage_text: String,
     /// The storage warning level: 0 when all is well, else 90 or 95.
@@ -81,10 +79,6 @@ impl View {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SyncRow {
-    /// MEGAcmd's ID of the sync.
-    pub id: String,
-    /// The local folder.
-    pub local: String,
     /// The row's title: the local folder and the folder in MEGA.
     pub title: String,
     /// A key that stays the same for this sync while the list changes.
@@ -95,22 +89,16 @@ pub struct SyncRow {
     pub meta: String,
     /// Whether the sync is paused.
     pub paused: bool,
+    /// The row's buttons.
+    pub actions: SyncActions,
 }
 
 /// One backup with its state and texts.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BackupRow {
-    /// MEGAcmd's tag of the backup.
-    pub tag: String,
-    /// The local folder backed up.
-    pub local: String,
     /// The row's title: the local folder and the folder in MEGA.
     pub title: String,
-    /// The schedule, as MEGAcmd states it.
-    pub period: String,
-    /// How many backups are kept.
-    pub max_backups: u64,
     /// A key that stays the same for this backup while the list changes.
     pub key: String,
     /// "error" when the last backup failed, "synced" when one completed,
@@ -118,6 +106,49 @@ pub struct BackupRow {
     pub kind: String,
     /// The second line: schedule, number kept and the last result.
     pub meta: String,
+    /// The row's buttons.
+    pub actions: BackupActions,
+}
+
+/// The buttons of a sync row.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct SyncActions {
+    /// Pauses or resumes the sync.
+    pub toggle: Option<Action>,
+    /// Stops the sync, its files staying where they are.
+    pub remove: Option<Action>,
+    /// Opens the local folder.
+    pub open: Option<Action>,
+}
+
+/// The buttons of a backup row.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct BackupActions {
+    /// Opens the dialog that changes the schedule.
+    pub edit: Option<Action>,
+    /// Stops the backup, the copies made so far staying.
+    pub remove: Option<Action>,
+    /// Opens the local folder.
+    pub open: Option<Action>,
+}
+
+/// The buttons of the popup that belong to no row; each is `None` when it
+/// does not apply.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PanelActions {
+    /// What to do when nobody is logged in: log in or start MEGAcmd.
+    pub offer: Option<Action>,
+    /// Opens the dialog that adds a sync.
+    pub add_sync: Option<Action>,
+    /// Opens the dialog that adds a backup.
+    pub add_backup: Option<Action>,
+    /// Opens MEGA's web app.
+    pub open_web: Option<Action>,
+    /// Pauses or resumes every sync.
+    pub toggle_all: Option<Action>,
 }
 
 /// A file that is not syncing, with the buttons that can settle it.
@@ -135,19 +166,24 @@ pub struct Issue {
     /// One short line for each copy or path of the file.
     pub lines: Vec<String>,
     /// The buttons to show.
-    pub actions: Vec<IssueAction>,
+    pub actions: Vec<Action>,
 }
 
-/// A button of an issue: pressing it runs the core with `args`.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// A button the core offers: pressing it runs the core with `args`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
-pub struct IssueAction {
+pub struct Action {
     /// The button's text.
     pub label: String,
-    /// The button's tooltip.
+    /// The button's tooltip: one sentence.
     pub hint: String,
     /// The core's command line, without the program name and options.
     pub args: Vec<String>,
+    /// Whether the command opens a guided dialog in a terminal.
+    pub dialog: bool,
+    /// Empty, or the text shown after the first press of a button that asks
+    /// twice.
+    pub confirm: String,
 }
 
 /// A notification the core decided is new.
@@ -179,9 +215,13 @@ pub fn state_icon(kind: &str) -> &'static str {
     }
 }
 
-/// The applet's own panel icon for each state the core names; states it does
-/// not know (such as "missing" and "unknown") get the attention icon.
-pub fn panel_icon(kind: &str) -> &'static str {
+/// The applet's own panel icon for each state the core names, or the
+/// attention icon when ATTENTION is set; states it does not know (such as
+/// "missing" and "unknown") get the attention icon too.
+pub fn panel_icon(kind: &str, attention: bool) -> &'static str {
+    if attention {
+        return "io.github.yardquit.MegaCmd-attention-symbolic";
+    }
     match kind {
         "synced" => "io.github.yardquit.MegaCmd-synced-symbolic",
         "syncing" => "io.github.yardquit.MegaCmd-syncing-symbolic",
@@ -214,20 +254,21 @@ mod tests {
         let view: View = serde_json::from_str(
             r#"{"ok": true, "loggedIn": true, "email": "user@example.com",
                 "kind": "error", "kindText": "A sync needs attention",
-                "offer": "", "anyRunning": true, "storageLevel": 90,
+                "attention": true, "actionsOff": "Preview: actions are off",
+                "storageLevel": 90,
                 "syncs": [{"id": "AbC1", "kind": "error", "paused": false,
                            "title": "~/Documents ↔ /Sync/Documents"}],
-                "backups": [{"tag": "7", "maxBackups": 14, "kind": "pending",
+                "backups": [{"tag": "7", "kind": "pending",
                              "title": "~/Pictures → /Backups"}],
                 "notices": [{"title": "MEGA sync stopped", "urgency": "critical", "icon": "error"}],
                 "error": "Some syncs could not be read"}"#,
         )
         .unwrap();
-        assert!(view.signed_in() && view.any_running);
+        assert!(view.signed_in() && view.attention);
+        assert_eq!(view.actions_off, "Preview: actions are off");
         assert_eq!(view.kind_text, "A sync needs attention");
         assert_eq!(view.storage_level, 90);
         assert_eq!(view.syncs[0].title, "~/Documents ↔ /Sync/Documents");
-        assert_eq!(view.backups[0].max_backups, 14);
         assert_eq!(view.backups[0].kind, "pending");
         assert_eq!(view.notices[0].urgency, "critical");
         assert_eq!(view.note(), "Some syncs could not be read");
@@ -244,20 +285,31 @@ mod tests {
         assert_eq!(issue.sync_title, "~/Documents");
         assert_eq!(issue.lines, ["On MEGA: newer"]);
         assert_eq!(issue.actions[0].args, ["resolve", "i1", "both"]);
+        assert!(!issue.actions[0].dialog && issue.actions[0].confirm.is_empty());
         assert_eq!(view.issues_more_text, "3 more");
     }
 
     #[test]
-    fn an_offer_comes_with_its_label_and_hint() {
+    fn row_and_panel_buttons_are_read() {
         let view: View = serde_json::from_str(
-            r#"{"ok": true, "loggedIn": false, "kind": "off", "offer": "login",
-                "offerText": "Log in to MEGA", "offerHint": "Opens the log-in dialog."}"#,
+            r#"{"syncs": [{"actions": {
+                  "toggle": {"label": "Pause", "args": ["pause", "s1"]},
+                  "remove": {"label": "Remove", "args": ["remove-sync", "s1"],
+                             "confirm": "Press again"}}}],
+                "backups": [{"actions": {"edit": {"label": "Change", "dialog": true,
+                             "args": ["guided", "mega-edit-backup", "--", "7"]}}}],
+                "actions": {"offer": {"label": "Log in to MEGA", "dialog": true,
+                                      "args": ["guided", "mega-account-login"]},
+                            "toggleAll": null}}"#,
         )
         .unwrap();
-        assert!(!view.signed_in());
-        assert_eq!(view.offer, "login");
-        assert_eq!(view.offer_text, "Log in to MEGA");
-        assert_eq!(view.offer_hint, "Opens the log-in dialog.");
+        let sync = &view.syncs[0].actions;
+        assert_eq!(sync.toggle.as_ref().unwrap().args, ["pause", "s1"]);
+        assert_eq!(sync.remove.as_ref().unwrap().confirm, "Press again");
+        assert!(sync.open.is_none());
+        assert!(view.backups[0].actions.edit.as_ref().unwrap().dialog);
+        assert_eq!(view.actions.offer.as_ref().unwrap().label, "Log in to MEGA");
+        assert!(view.actions.toggle_all.is_none() && view.actions.open_web.is_none());
     }
 
     #[test]
@@ -275,8 +327,8 @@ mod tests {
     fn the_start_view_is_unknown_with_nothing_offered() {
         let view = View::unknown("");
         assert_eq!(view.kind, "unknown");
-        assert!(view.offer.is_empty() && !view.signed_in());
-        assert_eq!(panel_icon(&view.kind), panel_icon("warning"));
+        assert!(view.actions.offer.is_none() && !view.signed_in());
+        assert_eq!(panel_icon(&view.kind, false), panel_icon("warning", false));
     }
 
     #[test]
@@ -290,16 +342,25 @@ mod tests {
     fn every_state_has_its_own_panel_icon() {
         let kinds = ["synced", "syncing", "paused", "error", "stopped"];
         let icons: std::collections::HashSet<_> =
-            kinds.iter().map(|kind| panel_icon(kind)).collect();
+            kinds.iter().map(|kind| panel_icon(kind, false)).collect();
         assert_eq!(icons.len(), kinds.len());
-        assert_eq!(panel_icon("warning"), panel_icon("error"));
-        assert_eq!(panel_icon("off"), panel_icon("stopped"));
+        assert_eq!(panel_icon("warning", false), panel_icon("error", false));
+        assert_eq!(panel_icon("off", false), panel_icon("stopped", false));
+    }
+
+    #[test]
+    fn attention_overrides_the_states_icon() {
+        assert_eq!(panel_icon("synced", true), panel_icon("warning", false));
     }
 
     #[test]
     fn missing_and_unknown_never_look_synced() {
         for kind in ["missing", "unknown", "something-new"] {
-            assert_eq!(panel_icon(kind), panel_icon("warning"), "{kind}");
+            assert_eq!(
+                panel_icon(kind, false),
+                panel_icon("warning", false),
+                "{kind}"
+            );
             assert_eq!(state_icon(kind), state_icon("warning"), "{kind}");
         }
     }
@@ -326,7 +387,7 @@ mod tests {
     fn every_panel_icon_ships_with_the_applet() {
         let icons = concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons");
         for kind in KINDS {
-            let file = format!("{icons}/{}.svg", panel_icon(kind));
+            let file = format!("{icons}/{}.svg", panel_icon(kind, false));
             assert!(std::path::Path::new(&file).is_file(), "{file} is missing");
         }
     }

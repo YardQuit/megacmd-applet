@@ -15,8 +15,8 @@ niwaniwa's), KDE Plasma 6, GNOME Shell 48–51 and the COSMIC panel.
   both here and in MEGA, one button keeps this computer's copy, MEGA's copy
   or both; the copy not kept goes to the Trash or the MEGA Rubbish bin.
 - A desktop notification once per problem: a sync error, a file that is not
-  syncing, a failed backup, being logged out, the MEGAcmd engine stopping, and storage use crossing 90%
-  and 95%. Notifications name no folder; clicking one opens the popup, which
+  syncing, a failed backup, being logged out, the MEGAcmd engine stopping,
+  and storage use crossing 90% and 95%. Notifications name no folder; clicking one opens the popup, which
   shows it.
 - The applet never starts the MEGAcmd engine by itself. When the engine is
   stopped it says so, and "Start MEGAcmd" in the popup starts it again.
@@ -102,7 +102,9 @@ or the `megacmd-applet-quickshell` package. The applet goes in
 `share/quickshell/bar-applets/mega/`, under `/usr` from the package and
 `~/.local` from a checkout, where bars that load bar applets find it; in
 niwaniwa it shows first on the right of the bar, and *Settings → Top bar*
-moves or hides it. Notifications go out through `notify-send`.
+moves or hides it. Notifications go out through `notify-send`. The icons are
+Nerd Font symbols: the bar's theme font must be a Nerd Font, or they show as
+empty boxes.
 
 For a bar of your own: create `bar-applets/mega/BarWidget.qml` with a
 `Loader` and give it `theme` (an object with `background`, `surface`,
@@ -309,18 +311,23 @@ The core runs on its own as `bin/megacmd-applet`:
 
 | Command | Does |
 |---|---|
-| `status` | Print MEGAcmd's state, its meaning, texts and the action to offer as JSON, with any new notifications; always one JSON object, also when MEGAcmd cannot be read |
+| `status` | Print MEGAcmd's state, its meaning, texts and buttons as JSON, with any new notifications; always one JSON object, also when MEGAcmd cannot be read |
 | `pause ID`, `resume ID`, `remove-sync ID` | Pause, resume or remove a sync |
 | `remove-backup TAG` | Remove a backup; its files stay |
 | `pause-all`, `resume-all`, `toggle-all` | Pause or resume every sync |
+| `resolve ID local\|cloud\|both VERSION` | Settle a conflict between two copies of a synced file: keep this computer's, MEGA's or both |
 | `open-folder PATH` | Open a local folder (absolute path of an existing folder) in the file manager |
+| `open-web` | Open MEGA's web app in the browser |
 | `guided [--terminal=CMD] NAME -- [ARGS]` | Open a guided dialog in a terminal; the dialog's arguments always follow `--` |
 
 `status --preview NAME` shows the saved state `fixtures/NAME.json` instead of
-asking MEGAcmd. `--megacmd-dir=DIR`, given before the command, searches DIR
-for MEGAcmd's commands before the `PATH`. Actions exit with status 1 and the
-reason on standard error when they cannot be done. `megacmd-applet --help`
-lists every option.
+asking MEGAcmd. `status --terminal=CMD --sync-folder=DIR --backup-folder=DIR`
+pass a desktop's settings into the buttons that open guided dialogs. A status
+check stops after 60 seconds in all, however slow MEGAcmd is.
+`--megacmd-dir=DIR`, given before the command, searches DIR for MEGAcmd's
+commands before the `PATH`. Actions exit with status 1 and the reason on
+standard error when they cannot be done. `megacmd-applet --help` lists every
+option.
 
 ## Privacy
 

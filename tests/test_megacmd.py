@@ -212,6 +212,57 @@ class EngineTests(CheckedTestCase):
         self.assertEqual(calls[0], "mega-whoami")
 
 
+class EngineCheckTests(CheckedTestCase):
+    """Looking for the engine process without starting it."""
+
+    def proc(self, *processes):
+        """A stand-in /proc listing PROCESSES, each (pid, command name), owned by this user."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for pid, name in processes:
+            (pathlib.Path(folder.name) / str(pid)).mkdir()
+            (pathlib.Path(folder.name) / str(pid) / "comm").write_text(name + "\n")
+        (pathlib.Path(folder.name) / "self").mkdir()
+        return folder.name
+
+    def test_without_pgrep_the_process_list_is_read(self):
+        with mock.patch.object(status, "run", return_value=(status.NOT_FOUND, "")):
+            with mock.patch.object(status, "PROC", self.proc((10, "bash"), (11, status.ENGINE))):
+                self.assertTrue(status.engine_running())
+            with mock.patch.object(status, "PROC", self.proc((10, "bash"))):
+                self.assertFalse(status.engine_running())
+            with mock.patch.object(status, "PROC", "/nonexistent-proc"):
+                self.assertFalse(status.engine_running())
+
+    def test_a_pgrep_that_times_out_does_not_count_as_running(self):
+        with mock.patch.object(status, "run", return_value=(status.TIMED_OUT, "")):
+            self.assertFalse(status.engine_running())
+
+
+class DeadlineTests(CheckedTestCase):
+    """All commands of one status check together stay within its deadline."""
+
+    def test_commands_get_what_is_left_and_later_parts_are_unread(self):
+        timeouts = []
+        clock = iter(range(0, 1000, 25))
+
+        def fake_run(args, timeout):
+            timeouts.append((args[0], timeout))
+            if args[0] == "mega-whoami":
+                return LOGGED_IN
+            return (0, "")
+
+        with mock.patch.object(status.shutil, "which", return_value="/usr/bin/mega-whoami"), \
+             mock.patch.object(status, "engine_running", return_value=True), \
+             mock.patch.object(status, "run", side_effect=fake_run), \
+             mock.patch.object(status.time, "monotonic", side_effect=lambda: next(clock)):
+            data = status.collect(timeout=20, deadline=60)
+        self.assertTrue(all(timeout <= 20 for _, timeout in timeouts), timeouts)
+        self.assertTrue(data["loggedIn"])
+        self.assertIn("transfers", data["unread"])
+        self.assertNotIn("mega-transfers", [name for name, _ in timeouts])
+
+
 class UnreadableStateTests(CheckedTestCase):
     """A MEGAcmd that is busy or failing is not taken for logged out or for having nothing."""
 
@@ -456,6 +507,20 @@ class StatusCommandTests(CheckedTestCase):
         self.assertEqual(len(shown["notices"]), 1)
         self.assertTrue((pathlib.Path(self.fake.env["XDG_RUNTIME_DIR"]) / "megacmd-applet" / "preview.json").exists())
         self.assertEqual(self.fake.calls(), [])
+
+    def test_a_preview_marks_notice_titles_and_turns_actions_off(self):
+        shown = self.status("status", "--preview", "sync-error")
+        self.assertTrue(shown["notices"][0]["title"].endswith(" (preview)"), shown["notices"])
+        self.assertEqual(shown["actionsOff"], "Preview: actions are off")
+        live = self.status("status", "--fixture", str(ROOT / "fixtures" / "sync-error.json"), "--fresh")
+        self.assertFalse(live["notices"][0]["title"].endswith("(preview)"))
+        self.assertEqual(live["actionsOff"], "")
+
+    def test_the_settings_go_into_the_dialog_buttons(self):
+        shown = self.status("status", "--preview", "ok", "--terminal=foot", "--sync-folder=/S", "--backup-folder=/B")
+        self.assertEqual(shown["actions"]["addSync"]["args"],
+                         ["guided", "--terminal=foot", "mega-add-sync", "--", "/S"])
+        self.assertEqual(shown["actions"]["addBackup"]["args"][-1], "/B")
 
     def test_a_preview_ignores_the_megacmd_folder(self):
         shown = self.status("--megacmd-dir=relative", "status", "--preview", "ok")

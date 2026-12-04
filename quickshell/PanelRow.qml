@@ -7,29 +7,33 @@ import "megacmd/qml/Glyphs.js" as Glyphs
 
 // A row of `panel` (a MegaPanel) for the keyboard target `target` (see
 // PanelNavigator): an icon, a title and a smaller line below it. A row with
-// an `itemKey` is a sync or a backup and has buttons for its actions: the
-// toggle while `toggleGlyph` is set, the backup's settings, its folder and
-// removal, which asks twice. Any other row runs its action when clicked.
+// `actions` (a sync's or backup's buttons in the core's view) has a button for
+// each: pause or resume, the backup's settings, its folder and removal, which
+// asks twice. Any other row runs its `button` when clicked, and takes its
+// title and line from it unless it is given them.
 Rectangle {
   id: row
 
   required property var panel
   required property string target
-  // The sync's or backup's key (see the core's view), or "" for an action.
-  property string itemKey: ""
+  // The sync's or backup's buttons {toggle, edit, open, remove}, or null for
+  // a row that runs a single button.
+  property var actions: null
+  property var button: null
+  // True for a paused sync, whose toggle resumes it.
+  property bool paused: false
   // A sync's state, drawn as a cloud with its badge; when "", `glyph` shows.
   property string iconKind: ""
   // The colour name (see BarWidget.style) of the badge or glyph.
   property string iconColour: ""
-  property string glyph: ""
-  property string title: ""
-  property string meta: ""
-  property string toggleGlyph: ""
-  property string toggleTip: ""
+  property string glyph: Glyphs.ACTION[target] || ""
+  property string title: button ? String(button.label || "") : ""
+  property string meta: button ? String(button.hint || "") : ""
 
   readonly property var style: panel.style
   readonly property bool hasCursor: panel.nav.hasCursor(target)
-  readonly property bool armed: itemKey !== "" && panel.nav.pendingRemove === itemKey
+  readonly property bool isItem: actions !== null
+  readonly property bool armed: isItem && panel.nav.pendingRemove === target
   readonly property color iconTint: style[iconColour] || style.foreground
 
   width: parent ? parent.width : 0
@@ -41,9 +45,9 @@ Rectangle {
   MouseArea {
     anchors.fill: parent
     hoverEnabled: true
-    cursorShape: row.itemKey === "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+    cursorShape: !row.isItem ? Qt.PointingHandCursor : Qt.ArrowCursor
     onEntered: row.panel.nav.setCursor(row.target)
-    onClicked: if (row.itemKey === "") row.panel.nav.activate(row.target)
+    onClicked: if (!row.isItem) row.panel.nav.activate(row.target)
   }
 
   RowLayout {
@@ -88,14 +92,14 @@ Rectangle {
         font.family: row.style.font
         font.pixelSize: row.style.fontSize
         font.bold: row.hasCursor
-        elide: row.itemKey !== "" ? Text.ElideMiddle : Text.ElideRight
+        elide: row.isItem ? Text.ElideMiddle : Text.ElideRight
       }
 
       Text {
         Layout.fillWidth: true
         textFormat: Text.PlainText
         visible: text !== ""
-        text: row.armed ? "Press remove again to stop it (files stay where they are)" : row.meta
+        text: row.armed ? row.actions.remove.confirm : row.meta
         color: row.armed ? row.style.urgent : row.style.muted
         font.family: row.style.font
         font.pixelSize: row.style.fontSizeSmall
@@ -104,34 +108,34 @@ Rectangle {
     }
 
     IconButton {
-      visible: row.toggleGlyph !== ""
+      visible: row.actions !== null && !!row.actions.toggle
       style: row.style
-      glyph: row.toggleGlyph
-      tip: row.toggleTip
+      glyph: row.paused ? Glyphs.ICON_RESUME : Glyphs.ICON_PAUSE
+      tip: row.actions && row.actions.toggle ? row.actions.toggle.label : ""
       onClicked: row.panel.nav.activate(row.target)
     }
 
     IconButton {
-      visible: row.target.indexOf("backup:") === 0
+      visible: row.actions !== null && !!row.actions.edit
       style: row.style
       glyph: Glyphs.ICON_SETTINGS
-      tip: "Schedule and versions"
+      tip: row.actions && row.actions.edit ? row.actions.edit.label : ""
       onClicked: row.panel.nav.editTarget(row.target)
     }
 
     IconButton {
-      visible: row.itemKey !== ""
+      visible: row.isItem
       style: row.style
       glyph: Glyphs.ICON_FOLDER
-      tip: "Open folder"
+      tip: row.actions ? row.actions.open.label : ""
       onClicked: row.panel.nav.openTarget(row.target)
     }
 
     IconButton {
-      visible: row.itemKey !== ""
+      visible: row.isItem
       style: row.style
       glyph: Glyphs.ICON_REMOVE
-      tip: row.armed ? "Click again to remove" : "Remove"
+      tip: row.armed ? row.actions.remove.confirm : row.actions ? row.actions.remove.label : ""
       tint: row.armed ? row.style.urgent : row.style.foreground
       hoverColour: row.style.urgent
       onClicked: row.panel.nav.requestRemove(row.target)

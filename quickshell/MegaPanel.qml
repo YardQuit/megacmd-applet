@@ -36,24 +36,9 @@ FocusScope {
   Component.onCompleted: nav.reset()
 
   Keys.onPressed: function(event) {
-    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-    var key = event.key
-    var target = nav.cursorTarget
     event.accepted = true
-    if (key === Qt.Key_Up || key === Qt.Key_K || key === Qt.Key_Backtab) nav.move(-1)
-    else if (key === Qt.Key_Down || key === Qt.Key_J || key === Qt.Key_Tab) nav.move(1)
-    else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
-      if (nav.cursorActive) nav.activate(target)
-    }
-    else if (key === Qt.Key_Delete || key === Qt.Key_X) {
-      if (nav.cursorActive) nav.requestRemove(target)
-    }
-    else if (key === Qt.Key_Escape) closeRequested()
-    else if (key === Qt.Key_R) mega.refresh()
-    else if (key === Qt.Key_O) nav.openTarget(target)
-    else if (key === Qt.Key_S) nav.editTarget(target)
-    else if (key === Qt.Key_P) mega.toggleAll()
-    else event.accepted = false
+    if (event.key === Qt.Key_Escape) closeRequested()
+    else event.accepted = nav.handleKey(event.key, event.modifiers, event.text)
   }
 
   Flickable {
@@ -136,7 +121,7 @@ FocusScope {
         Rectangle {
           id: syncToggle
           readonly property bool hasCursor: root.nav.hasCursor("header")
-          visible: root.mega.ready && root.mega.syncs.length > 0
+          visible: root.mega.ready && root.nav.targets.indexOf("header") >= 0
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: toggleLabel.implicitWidth + 16
@@ -149,7 +134,7 @@ FocusScope {
             id: toggleLabel
             anchors.centerIn: parent
             textFormat: Text.PlainText
-            text: root.mega.anyRunning ? "Pause all" : "Resume all"
+            text: root.mega.actions.toggleAll ? root.mega.actions.toggleAll.label : ""
             color: root.mega.busy ? root.style.muted : root.style.foreground
             font.family: root.style.font
             font.pixelSize: root.style.fontSizeSmall
@@ -162,7 +147,7 @@ FocusScope {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onEntered: root.nav.setCursor("header")
-            onClicked: root.mega.toggleAll()
+            onClicked: root.nav.activate("header")
           }
         }
       }
@@ -182,12 +167,13 @@ FocusScope {
       }
 
       PanelRow {
-        visible: !root.mega.ready && root.mega.offer !== ""
+        visible: !root.mega.ready && !!root.mega.actions.offer
         panel: root
         target: "login"
-        glyph: Glyphs.ICON_LOGIN
+        glyph: Glyphs.ACTION.login
         title: root.mega.offerText
         meta: root.mega.offerHint
+        button: root.mega.actions.offer
       }
 
       Column {
@@ -237,7 +223,7 @@ FocusScope {
         width: parent.width
         spacing: 6
 
-        Heading { text: "NOT SYNCING" }
+        Heading { text: root.nav.headings.issues }
 
         Repeater {
           model: root.mega.issues
@@ -246,6 +232,7 @@ FocusScope {
             required property var modelData
             issue: modelData
             mega: root.mega
+            nav: root.nav
             style: root.style
           }
         }
@@ -269,32 +256,28 @@ FocusScope {
         width: parent.width
         spacing: 4
 
-        Heading { text: "SYNC FOLDERS" }
+        Heading { text: root.nav.headings.syncs }
 
         Repeater {
           model: root.mega.syncs
 
           PanelRow {
             required property var modelData
-            required property int index
             panel: root
-            target: "sync:" + index
-            itemKey: modelData.key
+            target: modelData.key
+            actions: modelData.actions
             iconKind: modelData.kind
+            paused: modelData.paused
             iconColour: modelData.badgeColour
             title: modelData.title
             meta: modelData.meta
-            toggleGlyph: modelData.paused ? Glyphs.ICON_RESUME : Glyphs.ICON_PAUSE
-            toggleTip: modelData.paused ? "Resume" : "Pause"
           }
         }
 
         PanelRow {
           panel: root
           target: "addSync"
-          glyph: Glyphs.ICON_ADD
-          title: "Add sync…"
-          meta: "Keep a local folder and a MEGA folder the same"
+          button: root.mega.actions.addSync
         }
       }
 
@@ -305,17 +288,16 @@ FocusScope {
         width: parent.width
         spacing: 4
 
-        Heading { text: "BACKUPS" }
+        Heading { text: root.nav.headings.backups }
 
         Repeater {
           model: root.mega.backups
 
           PanelRow {
             required property var modelData
-            required property int index
             panel: root
-            target: "backup:" + index
-            itemKey: modelData.key
+            target: modelData.key
+            actions: modelData.actions
             glyph: Glyphs.ICON_BACKUP
             iconColour: modelData.badgeColour
             title: modelData.title
@@ -326,9 +308,7 @@ FocusScope {
         PanelRow {
           panel: root
           target: "addBackup"
-          glyph: Glyphs.ICON_ADD
-          title: "Add backup…"
-          meta: "Scheduled, versioned copies of a local folder in MEGA"
+          button: root.mega.actions.addBackup
         }
       }
 
@@ -338,9 +318,7 @@ FocusScope {
         visible: root.mega.ready
         panel: root
         target: "web"
-        glyph: Glyphs.ICON_WEB
-        title: "Open mega.nz"
-        meta: "Files, shares and account settings in the browser"
+        button: root.mega.actions.openWeb
       }
     }
   }

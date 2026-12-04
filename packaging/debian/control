@@ -60,7 +60,8 @@ Description: MEGAcmd applet for QuickShell bars
  storage and transfers, with a notification once per problem.
  .
  This package holds the applet for QuickShell bars that load applets from
- /usr/share/quickshell/bar-applets, such as niwaniwa's.
+ /usr/share/quickshell/bar-applets, such as niwaniwa's. Its icons are Nerd
+ Font symbols, so the bar's font must be a Nerd Font.
 
 Package: megacmd-applet-cosmic
 Architecture: any

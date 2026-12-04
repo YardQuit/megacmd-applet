@@ -25,9 +25,9 @@
 #                        build/megacmd-applet-crates-VERSION.tar.gz
 #
 # Installed under PREFIX, the KDE, GNOME and QuickShell parts reach the core
-# installed in PREFIX/share/megacmd-applet through a link; built with make kde or make
-# gnome they carry their own copy, so they work without it. The version is
-# the one in manifest.json.
+# installed in PREFIX/share/megacmd-applet through a link; built with make kde
+# or make gnome they carry their own copy, so they work without it. The
+# version is the one in manifest.json.
 #
 # The crates archive unpacks to crates/ at the top of the source; while that
 # folder is there, cargo takes every crate from it and never uses the network,

@@ -24,10 +24,12 @@ for them only when a sync reports some.
 
 import json
 import os
+import pathlib
 import re
 import shutil
 import signal
 import subprocess
+import time
 
 from .model import issue_count, number
 
@@ -54,6 +56,12 @@ ISSUE_LIMIT = 50
 ISSUE_HEADER = re.compile(r"\[Details on issue (\S+)\]")
 PARENT_SYNC = re.compile(r"Parent sync: (\S+) \(")
 CLOUD_PREFIX = "<CLOUD>"
+
+# The MEGAcmd engine's process name, and where processes are listed.
+ENGINE = "mega-cmd-server"
+PROC = "/proc"
+# The most seconds all commands of one collect() may take together.
+STATUS_DEADLINE = 60
 
 # Exit statuses run() reports for a command that timed out or could not start.
 TIMED_OUT = 124
@@ -146,10 +154,33 @@ def failed(code, output):
     return code != 0 and (is_error(output) or not output.strip())
 
 
-def engine_running():
-    """True when this user's MEGAcmd engine is running; checked without starting it."""
-    code, _ = run(["pgrep", "-u", str(os.getuid()), "-x", "mega-cmd-server"], 10)
-    return code in (0, NOT_FOUND)
+def engine_running(timeout=10):
+    """True when this user's MEGAcmd engine is running; checked without starting it.
+
+    Asks pgrep, or looks through /proc when pgrep is not installed.
+    """
+    code, _ = run(["pgrep", "-u", str(os.getuid()), "-x", ENGINE], timeout)
+    if code == NOT_FOUND:
+        return process_running(ENGINE)
+    return code == 0
+
+
+def process_running(name):
+    """True when a process of this user whose command name is NAME is listed in PROC."""
+    uid = os.getuid()
+    try:
+        entries = list(os.scandir(PROC))
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid == uid and pathlib.Path(entry.path, "comm").read_text().strip() == name:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def parse_storage(text):
@@ -385,17 +416,48 @@ def unread_note(parts):
     return f"Could not read the {listed} from MEGAcmd."
 
 
-def collect(timeout=20):
-    """Return MEGAcmd's current state; each mega-* command gets TIMEOUT seconds."""
+def read_storage(timeout):
+    """Return (used bytes, total bytes, percent) from mega-df, or None when it did not answer or gave no total."""
+    code, out = run(["mega-df"], timeout)
+    used, total, percent = parse_storage(out)
+    if failed(code, out) or total <= 0:
+        return None
+    return used, total, percent
+
+
+def read_backups(timeout):
+    """Return the backups (see parse_backups), or None when mega-backup did not answer (see failed)."""
+    code, out = run(["mega-backup", "-l", "-h", WIDE_PATHS], timeout)
+    return None if failed(code, out) else parse_backups(out)
+
+
+def read_transfers(timeout):
+    """Return the transfer summary (see parse_transfers), or None when mega-transfers did not answer."""
+    code, out = run(["mega-transfers", "--summary"], timeout)
+    return None if failed(code, out) else parse_transfers(out)
+
+
+def collect(timeout=20, deadline=STATUS_DEADLINE):
+    """Return MEGAcmd's current state; each mega-* command gets TIMEOUT seconds, all of them DEADLINE.
+
+    A part whose command would start after DEADLINE is not read (see
+    "unread"); a stopped or busy engine gives its answer at once.
+    """
+    end = time.monotonic() + deadline
+
+    def within(read):
+        seconds = end - time.monotonic()
+        return read(min(timeout, seconds)) if seconds > 0 else None
+
     status = blank_status()
     status["installed"] = shutil.which("mega-whoami") is not None
     if not status["installed"]:
         return status
-    if not engine_running():
+    if not engine_running(min(10, deadline)):
         status["running"] = False
         return status
 
-    logged_in, email, reason = read_account(timeout)
+    logged_in, email, reason = read_account(min(timeout, end - time.monotonic()))
     if logged_in is None:
         return unreadable_status(reason)
     if not logged_in:
@@ -405,14 +467,13 @@ def collect(timeout=20):
     unread = []
     notes = []
 
-    code, out = run(["mega-df"], timeout)
-    used, total, percent = parse_storage(out)
-    if failed(code, out) or total <= 0:
+    storage = within(read_storage)
+    if storage is None:
         unread.append("storage")
     else:
-        status["usedBytes"], status["totalBytes"], status["usagePercent"] = used, total, percent
+        status["usedBytes"], status["totalBytes"], status["usagePercent"] = storage
 
-    found = read_syncs(timeout)
+    found = within(read_syncs)
     if found is None:
         unread.append("syncs")
     else:
@@ -420,23 +481,18 @@ def collect(timeout=20):
         if unreadable:
             notes.append("Some syncs could not be read; list them with mega-sync in a terminal.")
         if any(issue_count(sync) for sync in status["syncs"]):
-            issues = read_sync_issues(timeout)
+            issues = within(read_sync_issues)
             if issues is None:
                 unread.append("sync issues")
             else:
                 status["issues"] = issues
 
-    code, out = run(["mega-backup", "-l", "-h", WIDE_PATHS], timeout)
-    if failed(code, out):
-        unread.append("backups")
-    else:
-        status["backups"] = parse_backups(out)
-
-    code, out = run(["mega-transfers", "--summary"], timeout)
-    if failed(code, out):
-        unread.append("transfers")
-    else:
-        status["transfers"] = parse_transfers(out)
+    for part, read in (("backups", read_backups), ("transfers", read_transfers)):
+        found = within(read)
+        if found is None:
+            unread.append(part)
+        else:
+            status[part] = found
 
     status["unread"] = unread
     status["error"] = " ".join(note for note in [unread_note(unread)] + notes if note)

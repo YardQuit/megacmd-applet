@@ -63,6 +63,31 @@ CHOICES = (
     ("cloud", "Keep MEGA's", "Moves this computer's copy to the Trash; MEGA's copy is downloaded."),
 )
 
+# Overall states that ask for the person's attention (an urgent panel icon).
+ATTENTION_KINDS = ("missing", "error", "warning")
+
+# The note shown instead of running an action while a saved state is previewed.
+ACTIONS_OFF_TEXT = "Preview: actions are off"
+
+# Texts of the buttons the view offers (see view.py): label, hint, and for
+# those that ask twice, the text shown after the first press.
+ACTION_TEXT = {
+    "pause": ("Pause", "Stops syncing this folder for now.", ""),
+    "resume": ("Resume", "Syncs this folder again.", ""),
+    "remove-sync": ("Remove (files stay)", "Stops syncing this folder; its files stay where they are.",
+                    "Press remove again to stop it (files stay where they are)"),
+    "remove-backup": ("Remove (copies stay)", "Stops this backup; the copies made so far stay in MEGA.",
+                      "Press remove again to stop it (copies stay in MEGA)"),
+    "edit-backup": ("Change schedule…",
+                    "Opens a terminal to change when the backup runs and how many copies it keeps.", ""),
+    "open-folder": ("Open folder", "Opens the folder in the file manager.", ""),
+    "add-sync": ("Add sync…", "Opens a terminal to pick a folder to keep in sync with MEGA.", ""),
+    "add-backup": ("Add backup…", "Opens a terminal to pick a folder to back up to MEGA.", ""),
+    "open-web": ("Open mega.nz", "Opens MEGA's web app in the browser.", ""),
+    "pause-all": ("Pause all syncing", "Pauses every sync.", ""),
+    "resume-all": ("Resume all syncing", "Resumes every sync.", ""),
+}
+
 # Sync run states that mean the sync is not running.
 PAUSED_RUN_STATES = ("Disabled", "Suspended", "Paused")
 
@@ -393,6 +418,16 @@ def issue_version(issue):
     return hashlib.sha256(data.encode("utf-8")).hexdigest()[:16]
 
 
+def issue_key(issue):
+    """Identify ISSUE across refreshes by its sync and fingerprint, e.g. "issue:<sync id>:<version>".
+
+    MEGAcmd gives issues new IDs whenever it looks at its syncs again, so
+    the ID cannot serve.
+    """
+    issue = issue or {}
+    return f"issue:{issue.get('syncId')}:{issue_version(issue)}"
+
+
 def issue_text(issue):
     """What is wrong in ISSUE, in a sentence."""
     if issue_conflict(issue):
@@ -462,7 +497,7 @@ def problems(status):
             title, body = "MEGA: a file has two different copies", "Open the MEGA panel to choose which to keep."
         else:
             title, body = "MEGA: a file is not syncing", "Open the MEGA panel to see which file."
-        found.append({"kind": "issue", "key": f"issue:{issue.get('id')}", "title": title, "body": body})
+        found.append({"kind": "issue", "key": issue_key(issue), "title": title, "body": body})
     for backup in status.get("backups") or []:
         if not backup_failed(backup):
             continue

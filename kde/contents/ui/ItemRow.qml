@@ -7,7 +7,7 @@ import org.kde.kirigami as Kirigami
 
 // A status icon, the folder pair and its second line, and buttons for the
 // row's main action (`toggle`), opening its local folder and removing it.
-// `remove` is signalled on every press of the remove button; `armed` shows
+// `removed` is signalled on every press of the remove button; `armed` shows
 // that button asking for confirmation.
 RowLayout {
     id: row
@@ -16,12 +16,15 @@ RowLayout {
     property string title: ""
     property string meta: ""
     property string toggleIcon: ""
-    property string toggleText: ""
     property bool armed: false
+    // The core's buttons ({label, hint, confirm, ...}) for the row.
+    property var toggle: ({ label: "", hint: "" })
+    property var open: ({ label: "", hint: "" })
+    property var remove: ({ label: "", hint: "", confirm: "" })
 
-    signal toggle()
-    signal open()
-    signal remove()
+    signal toggled()
+    signal opened()
+    signal removed()
 
     spacing: Kirigami.Units.smallSpacing
 
@@ -52,25 +55,25 @@ RowLayout {
     PlasmaComponents3.ToolButton {
         icon.name: row.toggleIcon
         display: PlasmaComponents3.AbstractButton.IconOnly
-        text: row.toggleText
-        onClicked: row.toggle()
-        PlasmaComponents3.ToolTip.text: text
+        text: row.toggle.label
+        onClicked: row.toggled()
+        PlasmaComponents3.ToolTip.text: row.toggle.hint
         PlasmaComponents3.ToolTip.visible: hovered
     }
     PlasmaComponents3.ToolButton {
         icon.name: "folder-open"
         display: PlasmaComponents3.AbstractButton.IconOnly
-        text: i18n("Open folder")
-        onClicked: row.open()
-        PlasmaComponents3.ToolTip.text: text
+        text: row.open.label
+        onClicked: row.opened()
+        PlasmaComponents3.ToolTip.text: row.open.hint
         PlasmaComponents3.ToolTip.visible: hovered
     }
     PlasmaComponents3.ToolButton {
         icon.name: row.armed ? "dialog-ok-apply" : "edit-delete"
         display: row.armed ? PlasmaComponents3.AbstractButton.TextBesideIcon : PlasmaComponents3.AbstractButton.IconOnly
-        text: row.armed ? i18n("Remove?") : i18n("Remove (files stay)")
-        onClicked: row.remove()
-        PlasmaComponents3.ToolTip.text: text
+        text: row.armed ? row.remove.confirm : row.remove.label
+        onClicked: row.removed()
+        PlasmaComponents3.ToolTip.text: row.armed ? row.remove.confirm : row.remove.hint
         PlasmaComponents3.ToolTip.visible: hovered
     }
 }

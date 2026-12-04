@@ -38,6 +38,8 @@ SYNC_FLAGS = {"pause": "--pause", "resume": "--enable", "remove-sync": "--delete
 WILDCARDS = re.compile(r"[*?]")
 # MEGAcmd's path of the MEGA Rubbish bin.
 RUBBISH = "//bin"
+# MEGA's web app.
+MEGA_WEB = "https://mega.nz/fm"
 # Most numbered names tried when looking for a free one.
 NAME_TRIES = 100
 
@@ -140,6 +142,14 @@ def detach(command):
         raise ActionError(f"Could not start {command[0]}: {error.strerror or error}") from error
 
 
+def xdg_open(target):
+    """Open TARGET, a folder or web address, with xdg-open, without waiting; raises ActionError without it."""
+    opener = shutil.which("xdg-open")
+    if opener is None:
+        raise ActionError("xdg-open is not installed")
+    detach([opener, target])
+
+
 def open_folder(path):
     """Open the local folder PATH in the file manager, without waiting.
 
@@ -148,10 +158,12 @@ def open_folder(path):
     """
     if not os.path.isabs(path) or not os.path.isdir(path):
         raise ActionError(f"Not a folder: {path}")
-    opener = shutil.which("xdg-open")
-    if opener is None:
-        raise ActionError("xdg-open is not installed")
-    detach([opener, path])
+    xdg_open(path)
+
+
+def open_web():
+    """Open MEGA's web app (MEGA_WEB) in the browser, without waiting."""
+    xdg_open(MEGA_WEB)
 
 
 def terminal_command(setting=None):
@@ -228,9 +240,10 @@ def open_guided(name, args, terminal=None, path=None):
 
 def check_inside(path, folder):
     """Raise ActionError unless the absolute PATH lies inside FOLDER and has no "." or ".." parts."""
-    base = str(folder or "").rstrip("/")
-    if not base or posixpath.normpath(path) != path or not path.startswith(base + "/"):
-        raise ActionError(f"Not inside the synced folder {folder}: {path}")
+    folder = str(folder or "")
+    base = folder.rstrip("/")
+    if not folder.startswith("/") or posixpath.normpath(path) != path or not path.startswith(base + "/"):
+        raise ActionError(f"Not inside the synced folder {folder or '?'}: {path}")
 
 
 def cloud_exists(path, timeout):
@@ -271,10 +284,10 @@ def read_conflict(issue_id, version, timeout):
     """Return (local path, cloud path) of the conflict ISSUE_ID, read again from MEGAcmd.
 
     MEGAcmd gives an issue a new ID whenever it looks at its syncs again, so
-    an issue that is no longer listed under ISSUE_ID is looked for by its
-    fingerprint VERSION (model.issue_version). Raises ActionError unless the
-    issue still exists with that fingerprint, is a choice between two copies of a file
-    (model.issue_conflict), and both copies lie inside its sync's folders;
+    the issue is looked for by its fingerprint VERSION (model.issue_version);
+    ISSUE_ID only tells a conflict that changed from one that is gone.
+    Raises ActionError unless an issue with that fingerprint exists, is a
+    choice between two copies of a file (model.issue_conflict), and both copies lie inside its sync's folders;
     the local copy must be a file, not a link, and the cloud path must have
     no wildcard characters.
     """
@@ -282,13 +295,11 @@ def read_conflict(issue_id, version, timeout):
     issues = megacmd.read_sync_issues(timeout)
     if issues is None:
         raise ActionError("Could not read the sync issues from MEGAcmd")
-    issue = next((issue for issue in issues if issue["id"] == issue_id), None)
+    issue = next((issue for issue in issues if model.issue_version(issue) == version), None)
     if issue is None:
-        issue = next((issue for issue in issues if model.issue_version(issue) == version), None)
-    if issue is None:
+        if any(issue["id"] == issue_id for issue in issues):
+            raise ActionError("This conflict has changed; look at it again")
         raise ActionError("This issue is gone; MEGA may have settled it already")
-    if model.issue_version(issue) != version:
-        raise ActionError("This conflict has changed; look at it again")
     conflict = model.issue_conflict(issue)
     if conflict is None:
         raise ActionError("This issue is not a choice between two copies")

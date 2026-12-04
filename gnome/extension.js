@@ -40,10 +40,13 @@ const GUIDED_CHECKS = 60;
 const SETTINGS_SECONDS = 1;
 
 // Settings that change what the status shows or how often it is read.
-const STATUS_SETTINGS = ['refresh-interval', 'megacmd-dir', 'preview-name'];
+const STATUS_SETTINGS = ['refresh-interval', 'megacmd-dir', 'preview-name', 'terminal', 'sync-folder', 'backup-folder'];
+
+// The settings handed to `status` as options, for the buttons' command lines.
+const STATUS_OPTIONS = {terminal: '--terminal=', 'sync-folder': '--sync-folder=', 'backup-folder': '--backup-folder='};
 
 // Shown until the first status arrives: nothing known yet, nothing offered.
-const START_VIEW = {ok: false, kind: 'unknown', kindText: '', badgeColour: '', offer: '', syncs: [], backups: []};
+const START_VIEW = {ok: false, kind: 'unknown', kindText: '', badgeColour: '', offer: '', syncs: [], backups: [], actions: {}};
 
 /**
  * The view shown when the core itself could not run or printed no view.
@@ -125,6 +128,8 @@ class MegaIndicator extends PanelMenu.Button {
             });
         }));
 
+        this.connect('destroy', () => this._cleanUp());
+
         this._showView();
         this.refresh();
         this._schedule();
@@ -183,6 +188,11 @@ class MegaIndicator extends PanelMenu.Button {
         const args = ['status', '--timeout', '20'];
         if (preview !== '')
             args.push(`--preview=${preview}`);
+        for (const [key, option] of Object.entries(STATUS_OPTIONS)) {
+            const value = this._settings.get_string(key);
+            if (value)
+                args.push(option + value);
+        }
         let view;
         try {
             view = readView(await this._runCore(args));
@@ -202,19 +212,11 @@ class MegaIndicator extends PanelMenu.Button {
             this._showView();
         }
         for (const notice of notices)
-            this._notifier.show(notice, preview !== '');
+            this._notifier.show(notice);
         if (this._statusPending) {
             this._statusPending = false;
             this.refresh();
         }
-    }
-
-    // False, with a note in the menu, while a preview is shown.
-    _actionsAllowed() {
-        if (this._previewName === '')
-            return true;
-        this._showNote(_('Preview: actions are off'));
-        return false;
     }
 
     _showNote(text) {
@@ -232,20 +234,25 @@ class MegaIndicator extends PanelMenu.Button {
         return runCore(this._coreDir, args, {megacmdDir, cancellable: this._cancellable});
     }
 
-    // Runs a core action unless a preview is shown.
-    _act(args) {
-        if (this._actionsAllowed())
-            this._run(args, true);
-    }
-
-    // Runs a core action and shows why it failed. SETTLE refreshes at once
+    // Runs the view's BUTTON through the core as given. Refused, with the
+    // view's note in the menu, while a preview is shown. When the button
+    // opens a guided dialog and the core started it, the state is then
+    // checked now and then, as the dialog runs on its own. Refreshes at once
     // and again a little later, as MEGAcmd applies changes after a moment.
-    async _run(args, settle) {
+    async _runButton(button) {
+        if (this._view.actionsOff) {
+            this._showNote(this._view.actionsOff);
+            return;
+        }
         let failure = '';
         try {
-            const result = await this._runCore(args);
+            const result = await this._runCore(button.args);
             if (result.status !== 0)
                 failure = result.stderr.trim() || _('MEGA command failed');
+            else if (button.dialog) {
+                this._guidedChecks = GUIDED_CHECKS;
+                this._after('guided', GUIDED_SECONDS, () => this._guidedCheck());
+            }
         } catch (error) {
             if (isCancelled(error))
                 return;
@@ -255,22 +262,8 @@ class MegaIndicator extends PanelMenu.Button {
             return;
         if (failure)
             this._showNote(failure);
-        if (settle) {
-            this.refresh();
-            this._after('settle', SETTLE_SECONDS, () => this.refresh());
-        }
-    }
-
-    // Opens a guided dialog in a terminal, then keeps checking for a while,
-    // as it runs on its own.
-    _guided(name, args = []) {
-        if (!this._actionsAllowed())
-            return;
-        const terminal = this._settings.get_string('terminal');
-        const options = terminal ? [`--terminal=${terminal}`] : [];
-        this._run(['guided', ...options, name, '--', ...args], true);
-        this._guidedChecks = GUIDED_CHECKS;
-        this._after('guided', GUIDED_SECONDS, () => this._guidedCheck());
+        this.refresh();
+        this._after('settle', SETTLE_SECONDS, () => this.refresh());
     }
 
     _guidedCheck() {
@@ -280,12 +273,17 @@ class MegaIndicator extends PanelMenu.Button {
             this._after('guided', GUIDED_SECONDS, () => this._guidedCheck());
     }
 
-    // The first press arms the item KEY's remove button for a few seconds;
-    // a second press while armed runs the core action ARGS.
-    _remove(key, args) {
+    // The first press of a remove BUTTON arms the item KEY's row for a few
+    // seconds, showing the button's confirm text; a second press while armed
+    // runs it.
+    _remove(key, button) {
+        if (this._view.actionsOff) {
+            this._showNote(this._view.actionsOff);
+            return;
+        }
         if (this._armedKey === key) {
             this._disarm();
-            this._act(args);
+            this._runButton(button);
             return;
         }
         this._disarm();
@@ -298,22 +296,6 @@ class MegaIndicator extends PanelMenu.Button {
         this._cancelTimer('arm');
         this._rows.get(this._armedKey)?.setArmed(false);
         this._armedKey = '';
-    }
-
-    _openFolder(path) {
-        if (this._actionsAllowed())
-            this._run(['open-folder', path], false);
-    }
-
-    _openWeb() {
-        Gio.AppInfo.launch_default_for_uri_async('https://mega.nz/fm', null, this._cancellable, (_source, result) => {
-            try {
-                Gio.AppInfo.launch_default_for_uri_finish(result);
-            } catch (error) {
-                if (!isCancelled(error))
-                    this._showNote(error.message);
-            }
-        });
     }
 
     // Rebuilds the menu when what it shows has changed, so rows keep their
@@ -346,13 +328,9 @@ class MegaIndicator extends PanelMenu.Button {
             this._addSyncs(view);
             this._addBackups(view);
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            const web = new PopupMenu.PopupMenuItem(_('Open MEGA in the browser'));
-            web.connect('activate', () => this._openWeb());
-            this.menu.addMenuItem(web);
-        } else if (view.offer) {
-            const offer = new PopupMenu.PopupMenuItem(view.offerText);
-            offer.connect('activate', () => this._guided('mega-account-login'));
-            this.menu.addMenuItem(offer);
+            this._addButtonItem(view.actions.openWeb);
+        } else if (view.actions.offer) {
+            this._addButtonItem(view.actions.offer, view.offerText);
             this.menu.addMenuItem(textItem(view.offerHint ?? '', {dim: true}));
         }
 
@@ -362,6 +340,16 @@ class MegaIndicator extends PanelMenu.Button {
             this.menu.addMenuItem(textItem(this._note, {warning: true}));
     }
 
+    // Adds a menu item that runs BUTTON (nothing when it is null), with TEXT
+    // or the button's label.
+    _addButtonItem(button, text = null) {
+        if (!button)
+            return;
+        const item = new PopupMenu.PopupMenuItem(text ?? button.label);
+        item.connect('activate', () => this._runButton(button));
+        this.menu.addMenuItem(item);
+    }
+
     _addAccount(view) {
         if (view.email)
             this.menu.addMenuItem(textItem(view.email));
@@ -369,16 +357,19 @@ class MegaIndicator extends PanelMenu.Button {
             this.menu.addMenuItem(textItem(_('Stored: %s').format(view.usageText), {warning: view.storageLevel > 0}));
         if (view.transfersText)
             this.menu.addMenuItem(textItem(view.transfersText));
-        if (view.syncs.length > 0) {
+        const toggleAll = view.actions.toggleAll;
+        if (toggleAll) {
             this._syncSwitch = new PopupMenu.PopupSwitchMenuItem(_('Syncing'), view.anyRunning === true);
-            this._syncSwitch.connect('toggled', () => this._act(['toggle-all']));
+            this._syncSwitch.connect('toggled', () => this._runButton(toggleAll));
             this.menu.addMenuItem(this._syncSwitch);
         }
     }
 
-    // Adds the row for ITEM, a sync or backup of the view; REMOVE is the
-    // core action that removes it.
-    _addRow(item, {actionIcon, actionText, onAction, remove}) {
+    // Adds the row for ITEM, a sync or backup of the view, with the buttons
+    // the core gives it; ACTIONICON is the icon of the main button.
+    _addRow(item, actionIcon) {
+        const {toggle, edit, open, remove} = item.actions;
+        const main = toggle ?? edit;
         const row = new ItemRow({
             iconName: STATE_ICONS[item.kind] ?? STATE_ICONS.unknown,
             colour: item.badgeColour,
@@ -386,9 +377,9 @@ class MegaIndicator extends PanelMenu.Button {
             meta: item.meta,
             armed: item.key === this._armedKey,
             actionIcon,
-            actionText,
-            onAction,
-            onOpen: () => this._openFolder(item.local),
+            buttons: {main, open, remove},
+            onAction: () => this._runButton(main),
+            onOpen: () => this._runButton(open),
             onRemove: () => this._remove(item.key, remove),
         });
         this._rows.set(item.key, row);
@@ -402,44 +393,28 @@ class MegaIndicator extends PanelMenu.Button {
             return;
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Not syncing')));
         for (const issue of issues)
-            this.menu.addMenuItem(new IssueItem({...issue, onAction: args => this._act(args)}));
+            this.menu.addMenuItem(new IssueItem({...issue, onAction: button => this._runButton(button)}));
         if (view.issuesMoreText)
             this.menu.addMenuItem(textItem(view.issuesMoreText, {dim: true}));
     }
 
     _addSyncs(view) {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Sync folders')));
-        for (const sync of view.syncs) {
-            this._addRow(sync, {
-                actionIcon: sync.paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic',
-                actionText: sync.paused ? _('Resume') : _('Pause'),
-                onAction: () => this._act([sync.paused ? 'resume' : 'pause', '--', sync.id]),
-                remove: ['remove-sync', '--', sync.id],
-            });
-        }
-        const add = new PopupMenu.PopupMenuItem(_('Add sync…'));
-        add.connect('activate', () => this._guided('mega-add-sync', [this._settings.get_string('sync-folder')]));
-        this.menu.addMenuItem(add);
+        for (const sync of view.syncs)
+            this._addRow(sync, sync.paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
+        this._addButtonItem(view.actions.addSync);
     }
 
     _addBackups(view) {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Backups')));
-        for (const backup of view.backups) {
-            const kept = backup.maxBackups ? String(backup.maxBackups) : '';
-            this._addRow(backup, {
-                actionIcon: 'emblem-system-symbolic',
-                actionText: _('Change schedule and versions'),
-                onAction: () => this._guided('mega-edit-backup', [backup.tag, backup.period, kept]),
-                remove: ['remove-backup', '--', backup.tag],
-            });
-        }
-        const add = new PopupMenu.PopupMenuItem(_('Add backup…'));
-        add.connect('activate', () => this._guided('mega-add-backup', [this._settings.get_string('backup-folder')]));
-        this.menu.addMenuItem(add);
+        for (const backup of view.backups)
+            this._addRow(backup, 'emblem-system-symbolic');
+        this._addButtonItem(view.actions.addBackup);
     }
 
-    /** Stops every timer and kills the core processes still running. */
-    destroy() {
+    // Stops every timer and kills the core processes still running; runs
+    // however the button is destroyed.
+    _cleanUp() {
         this._destroyed = true;
         this._cancellable.cancel();
         for (const id of this._timers.values())
@@ -447,7 +422,6 @@ class MegaIndicator extends PanelMenu.Button {
         this._timers.clear();
         for (const id of this._settingsIds)
             this._settings.disconnect(id);
-        super.destroy();
     }
 });
 
@@ -458,15 +432,16 @@ class MegaIndicator extends PanelMenu.Button {
 export default class MegaExtension extends Extension {
     enable() {
         this._notifier ??= new Notifier(() => this._indicator?.menu.open());
-        this._indicator = new MegaIndicator(this, this._notifier);
-        Main.panel.addToStatusArea(this.uuid, this._indicator);
+        const indicator = new MegaIndicator(this, this._notifier);
+        this._indicator = indicator;
+        Main.panel.addToStatusArea(this.uuid, indicator);
     }
 
     disable() {
-        this._indicator.destroy();
+        this._indicator?.destroy();
         this._indicator = null;
         if (!Main.sessionMode.isLocked) {
-            this._notifier.destroy();
+            this._notifier?.destroy();
             this._notifier = null;
         }
     }

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Name:           megacmd-applet
-Version:        0.5.0
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        MEGA sync folders, backups, storage and transfers in the desktop's panel
 License:        GPL-3.0-or-later
@@ -137,6 +137,10 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %license %{_licensedir}/%{name}-cosmic/THIRD-PARTY-LICENCES
 
 %changelog
+* Wed Dec 09 2026 YardQuit <yardquit@pm.me> - 0.6.0-1
+- A sync log in every popup lists the files being synced, those waiting in
+  the queue and the last ones synced.
+
 * Fri Dec 04 2026 YardQuit <yardquit@pm.me> - 0.5.0-1
 - The core gives every desktop its buttons; a file that is not syncing is
   reported once, also after MEGAcmd looks at its syncs again.

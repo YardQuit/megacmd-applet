@@ -55,6 +55,9 @@ PlasmoidItem {
         function onMegacmdDirChanged() { settingsTimer.restart() }
         function onPreviewNameChanged() { settingsTimer.restart() }
         function onRefreshIntervalSecChanged() { settingsTimer.restart() }
+        function onTerminalChanged() { settingsTimer.restart() }
+        function onSyncFolderChanged() { settingsTimer.restart() }
+        function onBackupFolderChanged() { settingsTimer.restart() }
     }
 
     // ARG quoted for the shell the executable engine runs commands in.
@@ -80,6 +83,13 @@ PlasmoidItem {
         return true
     }
 
+    // The text shown when the core could not run or its output could not be
+    // read, with DETAIL after it when there is one.
+    function failedText(detail) {
+        var text = i18n("Could not read MEGA status")
+        return detail ? text + ": " + detail : text
+    }
+
     // The view shown when the core itself could not run or printed no view.
     function failedView(text) {
         return { ok: false, kind: "unknown", kindText: text, badgeColour: "orange", offer: "", syncs: [], backups: [],
@@ -88,11 +98,11 @@ PlasmoidItem {
 
     // The view from a finished status run, or a failed view when there is none.
     function readView(exitCode, stdout, stderr) {
-        if (exitCode !== 0) return failedView(stderr.trim() || i18n("Could not read MEGA status"))
+        if (exitCode !== 0) return failedView(failedText(stderr.trim() || i18n("exit code %1", exitCode)))
         try {
             return JSON.parse(stdout)
         } catch (e) {
-            return failedView(i18n("Unreadable MEGA status"))
+            return failedView(failedText(String(e)))
         }
     }
 
@@ -164,8 +174,10 @@ PlasmoidItem {
     // Runs the view's BUTTON through the core as given. Refused, with the
     // view's note in the popup, while a preview is shown. When the button
     // opens a guided dialog and the core started it, the state is then
-    // checked now and then, as the dialog runs on its own. Refreshes at once
-    // and again a little later, as MEGAcmd applies changes after a moment.
+    // checked now and then, as the dialog runs on its own. Unless the button
+    // says its command leaves MEGAcmd's state alone (`refresh` false),
+    // refreshes at once and again a little later, as MEGAcmd applies changes
+    // after a moment.
     function runButton(button) {
         if (view.actionsOff) {
             showActionStatus(view.actionsOff)
@@ -177,6 +189,7 @@ PlasmoidItem {
                 guidedRefresh.checks = 0
                 guidedRefresh.restart()
             }
+            if (button.refresh === false) return
             refresh()
             settleTimer.restart()
         })

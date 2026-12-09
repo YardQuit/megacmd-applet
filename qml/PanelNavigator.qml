@@ -5,11 +5,11 @@ import QtQuick
 // What the MEGA panels share, for the MegaService `mega`: the section
 // headings, the rows as keyboard targets, the cursor that moves over them, the
 // key map and what each row does by running the core's buttons. Targets, in
-// display order: "header" (while there are syncs to pause), "syncLog", each sync's key,
-// "addSync", each backup's key, "addBackup", "web"; or "login" when the view
-// offers to log in or start MEGAcmd. A panel draws the cursor where
-// hasCursor() says and feeds its keys to handleKey() or handleText(); move()
-// scrolls the cursor's row into view in `flick`.
+// display order: "header" (while there are syncs to pause), "syncLog", each
+// sync's key, "addSync", each backup's key, "addBackup", "web"; or "login"
+// when the view offers to log in or start MEGAcmd. A panel draws the cursor
+// where hasCursor() says and feeds its keys to handleKey() or handleText();
+// move() scrolls the cursor's row into view in `flick`.
 QtObject {
   id: root
 

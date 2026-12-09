@@ -43,19 +43,34 @@ const SETTINGS_SECONDS = 1;
 const STATUS_SETTINGS = ['refresh-interval', 'megacmd-dir', 'preview-name', 'terminal', 'sync-folder', 'backup-folder'];
 
 // The settings handed to `status` as options, for the buttons' command lines.
-const STATUS_OPTIONS = {terminal: '--terminal=', 'sync-folder': '--sync-folder=', 'backup-folder': '--backup-folder='};
+const STATUS_OPTIONS = {
+    'preview-name': '--preview=',
+    terminal: '--terminal=',
+    'sync-folder': '--sync-folder=',
+    'backup-folder': '--backup-folder=',
+};
 
 // Shown until the first status arrives: nothing known yet, nothing offered.
-const START_VIEW = {ok: false, kind: 'unknown', kindText: '', badgeColour: '', offer: '', syncs: [], backups: [], actions: {}};
+const START_VIEW = {
+    ok: false,
+    kind: 'unknown',
+    kindText: '',
+    badgeColour: '',
+    offer: '',
+    syncs: [],
+    backups: [],
+    actions: {},
+};
 
 /**
  * The view shown when the core itself could not run or printed no view.
  *
- * @param {string} text - why the state is unknown
- * @returns {object} a view of kind "unknown" saying TEXT
+ * @param {string} detail - why, such as the error or the exit code
+ * @returns {object} a view of kind "unknown" saying that the status could not be read
  */
-function failedView(text) {
-    return {...START_VIEW, kindText: text, badgeColour: 'orange'};
+function failedView(detail) {
+    const text = _('Could not read MEGA status');
+    return {...START_VIEW, kindText: detail ? `${text}: ${detail}` : text, badgeColour: 'orange'};
 }
 
 /**
@@ -66,11 +81,11 @@ function failedView(text) {
  */
 function readView(result) {
     if (result.status !== 0)
-        return failedView(result.stderr.trim() || _('Could not read MEGA status'));
+        return failedView(result.stderr.trim() || _('exit code %d').format(result.status));
     try {
         return JSON.parse(result.stdout);
-    } catch {
-        return failedView(_('Unreadable MEGA status'));
+    } catch (error) {
+        return failedView(String(error.message ?? error));
     }
 }
 
@@ -94,6 +109,8 @@ class MegaIndicator extends PanelMenu.Button {
         this._view = START_VIEW;
         this._note = '';
         this._shown = '';
+        this._shownLog = '';
+        this._logSection = null;
         this._armedKey = '';
         this._rows = new Map();
         this._syncSwitch = null;
@@ -186,9 +203,7 @@ class MegaIndicator extends PanelMenu.Button {
         }
         this._statusRunning = true;
         const preview = this._previewName;
-        const args = ['status', '--timeout', '20'];
-        if (preview !== '')
-            args.push(`--preview=${preview}`);
+        const args = ['status', '--timeout=20'];
         if (this._syncLogOn && this.menu.isOpen)
             args.push('--sync-log');
         for (const [key, option] of Object.entries(STATUS_OPTIONS)) {
@@ -240,8 +255,10 @@ class MegaIndicator extends PanelMenu.Button {
     // Runs the view's BUTTON through the core as given. Refused, with the
     // view's note in the menu, while a preview is shown. When the button
     // opens a guided dialog and the core started it, the state is then
-    // checked now and then, as the dialog runs on its own. Refreshes at once
-    // and again a little later, as MEGAcmd applies changes after a moment.
+    // checked now and then, as the dialog runs on its own. Unless the button
+    // says its command leaves MEGAcmd's state alone (`refresh` false),
+    // refreshes at once and again a little later, as MEGAcmd applies changes
+    // after a moment.
     async _runButton(button) {
         if (this._view.actionsOff) {
             this._showNote(this._view.actionsOff);
@@ -265,6 +282,8 @@ class MegaIndicator extends PanelMenu.Button {
             return;
         if (failure)
             this._showNote(failure);
+        if (button.refresh === false)
+            return;
         this.refresh();
         this._after('settle', SETTLE_SECONDS, () => this.refresh());
     }
@@ -302,17 +321,27 @@ class MegaIndicator extends PanelMenu.Button {
     }
 
     // Rebuilds the menu when what it shows has changed, so rows keep their
-    // hover between refreshes.
+    // hover between refreshes. When only the sync log's files have changed,
+    // which happens on most refreshes while it is on, only the log's own
+    // section is filled again and the rest of the menu stays as it is.
     _showView() {
         if (this._destroyed)
             return;
         const view = this._view;
-        const shown = JSON.stringify([view, this._note, this._syncLogOn]);
+        const log = view.syncLog;
+        const shown = JSON.stringify([{...view, syncLog: log && {...log, sections: [], emptyText: ''}},
+            this._note, this._syncLogOn]);
+        const shownLog = JSON.stringify([log?.sections, log?.emptyText]);
         if (shown === this._shown) {
             this._syncSwitch?.setToggleState(view.anyRunning === true);
+            if (shownLog !== this._shownLog) {
+                this._shownLog = shownLog;
+                this._fillSyncLog();
+            }
             return;
         }
         this._shown = shown;
+        this._shownLog = shownLog;
 
         this._badge.icon_name = STATE_ICONS[view.kind] ?? STATE_ICONS.unknown;
         this._badge.style_class = view.badgeColour ? `megacmd-badge megacmd-${view.badgeColour}` : 'megacmd-badge';
@@ -320,6 +349,7 @@ class MegaIndicator extends PanelMenu.Button {
         this.menu.removeAll();
         this._rows.clear();
         this._syncSwitch = null;
+        this._logSection = null;
         const header = new PopupMenu.PopupMenuItem(_('MEGA'), {reactive: false, can_focus: false});
         header.label.add_style_class_name('megacmd-heading');
         this.menu.addMenuItem(header);
@@ -384,15 +414,28 @@ class MegaIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(toggle);
         if (!this._syncLogOn || !log.shown)
             return;
+        this._logSection = new PopupMenu.PopupMenuSection();
+        this.menu.addMenuItem(this._logSection);
+        this._fillSyncLog();
+    }
+
+    // Fills the sync log's section with the current view's files, in place of
+    // what it held.
+    _fillSyncLog() {
+        const log = this._view.syncLog;
+        const target = this._logSection;
+        if (!target || !log)
+            return;
+        target.removeAll();
         for (const section of log.sections) {
-            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(section.title));
+            target.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(section.title));
             for (const row of section.rows)
-                this.menu.addMenuItem(new SyncLogRow(row));
+                target.addMenuItem(new SyncLogRow(row));
             if (section.moreText)
-                this.menu.addMenuItem(textItem(section.moreText, {dim: true}));
+                target.addMenuItem(textItem(section.moreText, {dim: true}));
         }
         if (log.emptyText)
-            this.menu.addMenuItem(textItem(log.emptyText, {dim: true}));
+            target.addMenuItem(textItem(log.emptyText, {dim: true}));
     }
 
     // Adds the row for ITEM, a sync or backup of the view, with the buttons

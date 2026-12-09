@@ -170,7 +170,6 @@ FocusScope {
         visible: !root.mega.ready && !!root.mega.actions.offer
         panel: root
         target: "login"
-        glyph: Glyphs.ACTION.login
         title: root.mega.offerText
         meta: root.mega.offerHint
         button: root.mega.actions.offer

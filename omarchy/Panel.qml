@@ -375,7 +375,11 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: root.nav.headings.issues; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader {
+              text: root.nav.headings.issues
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
 
             Repeater {
               model: mega.issues
@@ -405,7 +409,11 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: root.nav.headings.syncs; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader {
+              text: root.nav.headings.syncs
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
 
             Repeater {
               model: mega.syncs
@@ -437,7 +445,11 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
-            PanelSectionHeader { text: root.nav.headings.backups; foreground: root.foreground; fontFamily: root.fontFamily }
+            PanelSectionHeader {
+              text: root.nav.headings.backups
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
 
             Repeater {
               model: mega.backups
@@ -762,7 +774,11 @@ Panel {
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
-    Item { width: Math.max(0, parent.width - parent.children[0].implicitWidth - parent.children[2].implicitWidth - parent.spacing * 2); height: 1 }
+    Item {
+      width: Math.max(0, parent.width - parent.children[0].implicitWidth - parent.children[2].implicitWidth
+                         - parent.spacing * 2)
+      height: 1
+    }
     Text {
       textFormat: Text.PlainText
       text: parent.value

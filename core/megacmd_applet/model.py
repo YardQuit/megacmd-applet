@@ -101,8 +101,10 @@ BACKUP_COLOUR = {"error": "red", "synced": "green", "pending": ""}
 TRANSFER_LIST_TEXT = {"show": "Show sync log", "hide": "Hide sync log",
                       "hint": "Lists the files being synced now, those waiting their turn and the last ones synced.",
                       "empty": "No files are syncing or waiting, and none synced lately."}
+# Transfer states of a file being transferred now.
+ACTIVE_TRANSFER = ("ACTIVE", "COMPLETING", "RETRYING")
 # The sync log's groups: key, title and the transfer states in it.
-TRANSFER_GROUPS = (("active", "Syncing now", ("ACTIVE", "COMPLETING", "RETRYING")),
+TRANSFER_GROUPS = (("active", "Syncing now", ACTIVE_TRANSFER),
                    ("queued", "In queue", ("QUEUED", "PAUSED")),
                    ("finished", "Recently synced", ("COMPLETED", "FAILED", "CANCELLED")))
 # Most files the sync log shows in one group.
@@ -363,11 +365,12 @@ def transfer_text(transfer):
     arrow = "\u2191" if upload else "\u2193"
     state = transfer.get("state") or ""
     size = transfer.get("size") or ""
-    if state in ("ACTIVE", "COMPLETING", "RETRYING"):
-        verb = TRANSFER_VERBS[state][0 if upload else 1]
-        return f"{arrow} {verb} · {fixed(number(transfer.get('percent')), 0)}% of {size}" if size else f"{arrow} {verb}"
     verb = TRANSFER_VERBS.get(state, ("", ""))[0 if upload else 1]
-    return " · ".join(part for part in (f"{arrow} {verb}", "" if state in FAILED_TRANSFER else size) if part)
+    if state in ACTIVE_TRANSFER:
+        detail = f"{fixed(number(transfer.get('percent')), 0)}% of {size}" if size else ""
+    else:
+        detail = "" if state in FAILED_TRANSFER else size
+    return " · ".join(part for part in (f"{arrow} {verb}", detail) if part)
 
 
 def transfer_list_sections(transfers, summary, home):

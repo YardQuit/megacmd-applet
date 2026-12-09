@@ -217,7 +217,7 @@ PlasmaExtras.Representation {
                         elide: Text.ElideMiddle
                     }
                     Repeater {
-                        model: [modelData.text].concat(modelData.lines)
+                        model: [modelData.text].concat(modelData.lines || []).filter(function(line) { return line })
                         PlasmaComponents3.Label {
                             required property string modelData
                             text: modelData
@@ -331,7 +331,8 @@ PlasmaExtras.Representation {
 
             PlasmaComponents3.Label {
                 visible: text !== ""
-                text: root.actionStatus !== "" ? root.actionStatus : (root.view.ok === true ? root.view.error || "" : "")
+                text: root.actionStatus !== "" ? root.actionStatus
+                                               : (root.view.ok === true ? root.view.error || "" : "")
                 textFormat: Text.PlainText
                 color: Kirigami.Theme.neutralTextColor
                 Layout.fillWidth: true

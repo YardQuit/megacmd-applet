@@ -183,10 +183,10 @@ class TransferListTests(CheckedTestCase):
 
     def test_uploads_and_downloads_are_read_with_their_local_and_cloud_paths(self):
         upload, download = status.parse_transfer_list(transfer_table(SYNC_UPLOAD, DOWNLOAD))
-        self.assertEqual(upload, {"tag": "12", "upload": True, "sync": True, "backup": False, "state": "ACTIVE",
-                                  "percent": 45.0, "size": "10.77 MB", "local": "/home/user/Work/plan.pdf",
+        self.assertEqual(upload, {"tag": "12", "upload": True, "state": "ACTIVE", "percent": 45.0,
+                                  "size": "10.77 MB", "local": "/home/user/Work/plan.pdf",
                                   "cloud": "/Sync/Work/plan.pdf"})
-        self.assertEqual((download["upload"], download["sync"], download["size"]), (False, False, "18.00 B"))
+        self.assertEqual((download["upload"], download["size"]), (False, "18.00 B"))
         self.assertEqual((download["local"], download["cloud"]), ("/home/user/Work/a b.txt", "/Sync/Work/a b.txt"))
 
     def test_notes_and_rows_that_are_not_transfers_are_left_out(self):
@@ -197,6 +197,47 @@ class TransferListTests(CheckedTestCase):
                 + transfer_table(bad_tag, bad_state, relative, SYNC_UPLOAD[:4]))
         self.assertEqual(status.parse_transfer_list(text), [])
 
+    def test_odd_file_names_are_kept_as_they_are(self):
+        def upload(name):
+            return SYNC_UPLOAD[:4] + ["/home/user/" + name, "/Sync/x"]
+
+        names = ["tab\there", "line\u2028separator", "form\x0cfeed", "next\x85line", "trailing  ", " leading",
+                 "a" * 4000]
+        found = status.parse_transfer_list(transfer_table(*[upload(name) for name in names]))
+        self.assertEqual([t["local"] for t in found], ["/home/user/" + name for name in names])
+
+    def test_names_with_a_separator_or_a_new_line_drop_their_row(self):
+        text = transfer_table(SYNC_UPLOAD[:4] + ["/home/user/a\x1fb", "/Sync/x"],
+                              SYNC_UPLOAD[:4] + ["/home/user/a\nb", "/Sync/x"])
+        self.assertEqual(status.parse_transfer_list(text), [])
+        # Only a name that spells out a whole row can pose as a transfer.
+        posing = SYNC_UPLOAD[:4] + ["/home/user/a\n" + "\x1f".join(DOWNLOAD[:5]), "/Sync/x"]
+        self.assertEqual([t["tag"] for t in status.parse_transfer_list(transfer_table(posing))], ["13"])
+
+    def test_a_file_finished_between_the_two_runs_is_listed_once(self):
+        queue = transfer_table(SYNC_UPLOAD)
+        finished = transfer_table(SYNC_UPLOAD[:2] + ["COMPLETED"] + SYNC_UPLOAD[3:], DOWNLOAD[:2] + ["COMPLETED"]
+                                  + DOWNLOAD[3:])
+        answers = iter([(0, queue), (0, finished)])
+        with mock.patch.object(status, "run", side_effect=lambda args, timeout: next(answers)):
+            found = status.read_transfer_list(20)
+        self.assertEqual([(t["tag"], t["state"]) for t in found], [("12", "ACTIVE"), ("13", "COMPLETED")])
+
+    def test_both_runs_share_the_timeout(self):
+        clock = [100.0]
+        timeouts = []
+
+        def slow_run(args, timeout):
+            timeouts.append(timeout)
+            clock[0] += 15
+            return 0, ""
+
+        with mock.patch.object(status, "run", side_effect=slow_run), \
+             mock.patch.object(status.time, "monotonic", side_effect=lambda: clock[0]):
+            status.read_transfer_list(20)
+        self.assertEqual(timeouts[0], 20)
+        self.assertLessEqual(timeouts[1], 5)
+
     def test_the_list_is_read_only_when_asked_for(self):
         answers = {"mega_whoami": LOGGED_IN, "mega_df": STORAGE}
         _, calls = collect_with(**answers)
@@ -204,7 +245,7 @@ class TransferListTests(CheckedTestCase):
         answers["mega_transfers"] = (0, transfer_table(SYNC_UPLOAD))
         data, calls = collect_with(transfer_list=True, **answers)
         self.assertEqual(calls.count("mega-transfers"), 3)
-        self.assertEqual([t["tag"] for t in data["transferList"]], ["12", "12"])
+        self.assertEqual([t["tag"] for t in data["transferList"]], ["12"])
 
     def test_a_list_that_cannot_be_read_is_named(self):
         data, _ = collect_with(transfer_list=True, mega_whoami=LOGGED_IN, mega_df=STORAGE,

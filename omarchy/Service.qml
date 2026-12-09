@@ -16,7 +16,8 @@ MegaService {
   // Shows a notice from the core; clicking it opens the panel. Omarchy shows
   // the title as plain text and the body as markup, so only the body is escaped.
   onNoticeArrived: function(notice) {
-    Quickshell.execDetached(["omarchy-notification-send", "--app-name", "MEGA", "-u", String(notice.urgency || "normal"),
+    Quickshell.execDetached(["omarchy-notification-send", "--app-name", "MEGA",
+                             "-u", String(notice.urgency || "normal"),
                              "-g", Glyphs.NOTICE[notice.icon] || Glyphs.ICON_CLOUD, String(notice.title || ""),
                              Glyphs.escapeMarkup(notice.body), "--exec", "omarchy-shell", "yardquit.mega", "open"])
   }

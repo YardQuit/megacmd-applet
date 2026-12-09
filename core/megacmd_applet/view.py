@@ -37,12 +37,13 @@ and adds:
                                         of running any action
     "notices"                           notifications to show (see notices.py)
 
-Each button is {"label", "hint", "args", "dialog", "confirm"}: its text,
-a sentence saying what it does, the core command line to run when it is
-pressed, whether that opens a guided dialog in a terminal (applets then
-refresh for a while, as the dialog changes MEGAcmd's state), and for a
-button that asks twice, the text to show after the first press ("" for
-the others).
+Each button is {"label", "hint", "args", "dialog", "confirm", "refresh"}:
+its text, a sentence saying what it does, the core command line to run when
+it is pressed, whether that opens a guided dialog in a terminal (applets
+then refresh for a while, as the dialog changes MEGAcmd's state), for a
+button that asks twice, the text to show after the first press ("" for the
+others), and whether applets refresh after running it (false for the
+commands that leave MEGAcmd's state alone).
 
 When "ok" is false the state could not be read: "kind" is "unknown",
 "kindText" and "error" say why, "loggedIn" is false and "offer" is "".
@@ -56,6 +57,9 @@ from . import megacmd, model
 # The settings build_view() uses when it is given none.
 DEFAULT_SETTINGS = {"terminal": "", "syncFolder": "/", "backupFolder": "/Backups", "preview": False,
                     "syncLog": False}
+
+# The core commands that leave MEGAcmd's state as it was, so no refresh follows them.
+QUIET_COMMANDS = ("open-folder", "open-web")
 
 # Most sync issues the view shows; the rest are counted in "issuesMoreText".
 ISSUES_SHOWN = 5
@@ -103,15 +107,21 @@ def sync_log(view, home, shown):
     """The sync log of VIEW, with its groups of files when SHOWN (see build_view)."""
     sections = model.transfer_list_sections(view["transferList"], view["transfers"], home) if shown else []
     text = model.TRANSFER_LIST_TEXT
+    unread = "sync log" in (view.get("unread") or [])
     return {"shown": shown, "showLabel": text["show"], "hideLabel": text["hide"], "hint": text["hint"],
-            "sections": sections, "emptyText": text["empty"] if shown and not sections else ""}
+            "sections": sections, "emptyText": text["empty"] if shown and not sections and not unread else ""}
 
 
-def button(name, args, dialog=False, label=None):
-    """The button NAME of model.ACTION_TEXT (or with LABEL) that runs the core command line ARGS."""
-    text, hint, confirm = model.ACTION_TEXT.get(name, ("", "", ""))
-    return {"label": label or text, "hint": hint, "args": [str(arg) for arg in args], "dialog": dialog,
-            "confirm": confirm}
+def button(name, args, dialog=False, label=None, hint=None):
+    """The button NAME of model.ACTION_TEXT (with LABEL or HINT instead of its own) that runs the core command ARGS.
+
+    "refresh" tells whether MEGAcmd's state may change once the command ran;
+    it does not for the commands in QUIET_COMMANDS.
+    """
+    text, own_hint, confirm = model.ACTION_TEXT.get(name, ("", "", ""))
+    args = [str(arg) for arg in args]
+    return {"label": label or text, "hint": hint or own_hint, "args": args, "dialog": dialog, "confirm": confirm,
+            "refresh": args[0] not in QUIET_COMMANDS}
 
 
 def guided_args(name, terminal, *args):
@@ -124,8 +134,8 @@ def panel_actions(view, settings):
     terminal = settings["terminal"]
     offer = None
     if view["offer"]:
-        offer = {**button("", guided_args("mega-account-login", terminal), dialog=True, label=view["offerText"]),
-                 "hint": view["offerHint"]}
+        offer = button("", guided_args("mega-account-login", terminal), dialog=True, label=view["offerText"],
+                       hint=view["offerHint"])
     toggle = None
     if view["syncs"]:
         toggle = button("pause-all" if view["anyRunning"] else "resume-all", ["toggle-all"])
@@ -177,7 +187,7 @@ def issue_row(issue, syncs, home):
     sync = next((sync for sync in syncs or [] if sync.get("id") == issue.get("syncId")), None)
     if model.issue_conflict(issue):
         version = model.issue_version(issue)
-        actions = [{**button("", ["resolve", issue.get("id"), choice, version], label=label), "hint": hint}
+        actions = [button("", ["resolve", issue.get("id"), choice, version], label=label, hint=hint)
                    for choice, label, hint in model.CHOICES]
     else:
         folder = model.issue_folder(issue, sync)

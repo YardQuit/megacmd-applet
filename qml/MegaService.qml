@@ -64,7 +64,7 @@ Item {
   readonly property string syncLogLabel: syncLogOn ? syncLogHideLabel : syncLogShowLabel
   // The core's buttons (see "megacmd-applet status"): offer, addSync,
   // addBackup, openWeb and toggleAll, each {label, hint, args, dialog,
-  // confirm} or null; every sync and backup carries its own in `actions`.
+  // confirm, refresh} or null; every sync and backup carries its own in `actions`.
   property var actions: ({})
   // Why buttons do nothing right now ("" when they run).
   property string actionsOff: ""
@@ -78,7 +78,8 @@ Item {
   readonly property bool ready: ok && loggedIn
 
   // The core's folder: this file sits in its qml/ folder.
-  readonly property string repoDir: decodeURIComponent(String(Qt.resolvedUrl("..")).replace(/^file:\/\//, "")).replace(/\/$/, "")
+  readonly property string repoDir:
+      decodeURIComponent(String(Qt.resolvedUrl("..")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string cli: repoDir + "/bin/megacmd-applet"
   readonly property int refreshIntervalSec: intSetting("refreshIntervalSec", 60, 10, 3600)
   readonly property string syncFolder: String(setting("syncFolder", ""))
@@ -94,8 +95,6 @@ Item {
   // icon}; the core marks the title of a notice from a preview itself.
   signal noticeArrived(var notice)
 
-  // Core commands that change nothing MEGAcmd shows, so no refresh follows.
-  readonly property var _quietCommands: ["open-folder", "open-web"]
   property var _queue: []
   property bool _changed: false
   property var _current: null
@@ -157,8 +156,9 @@ Item {
     }
     _refreshPending = false
     _statusPreview = previewName
-    var args = ["status"].concat(previewName !== "" ? ["--preview", previewName] : ["--timeout", "20"])
-    var options = { "--terminal": guidedTerminal, "--sync-folder": syncFolder, "--backup-folder": backupFolder }
+    var args = ["status", "--timeout=20"]
+    var options = { "--preview": previewName, "--terminal": guidedTerminal, "--sync-folder": syncFolder,
+                    "--backup-folder": backupFolder }
     for (var name in options) if (options[name] !== "") args.push(name + "=" + options[name])
     if (syncLogOn && fastRefresh) args.push("--sync-log")
     statusProcess.command = core(args)
@@ -210,8 +210,10 @@ Item {
     }
   }
 
-  // Shows the state as unknown because the core could not run; TEXT says why.
-  function applyFailure(text) {
+  // Shows the state as unknown because the core could not run or its output
+  // could not be read; DETAIL says why, when it is known.
+  function applyFailure(detail) {
+    var text = "Could not read MEGA status" + (detail ? ": " + detail : "")
     applyView({ ok: false, kind: "unknown", kindText: text, error: text, badgeColour: "orange" })
   }
 
@@ -229,7 +231,8 @@ Item {
   }
 
   // Runs BUTTON, one of the core's buttons: its `args` as given, through the
-  // core, after any that are still running. While the view says buttons are
+  // core, after any that are still running; the state is read again after it
+  // unless the button's `refresh` is false. While the view says buttons are
   // off, shows that instead. A button that opens a guided dialog starts the
   // refreshing that follows it once the dialog has been opened.
   function runButton(button) {
@@ -259,7 +262,7 @@ Item {
     }
     _current = _queue[0]
     _queue = _queue.slice(1)
-    if (_quietCommands.indexOf(String(_current.args[0])) < 0) _changed = true
+    if (_current.refresh !== false) _changed = true
     controlProcess.command = core(_current.args.map(String))
     controlProcess.running = true
   }
@@ -316,7 +319,7 @@ Item {
       var view = exitCode === 0 ? root.parseView(statusOut.text) : null
       if (root._statusPreview !== root.previewName) root._refreshPending = true
       else if (view) root.applyView(view)
-      else root.applyFailure(String(statusErr.text || "").trim() || "Could not run the MEGA status check")
+      else root.applyFailure(String(statusErr.text || "").trim() || (exitCode !== 0 ? "exit code " + exitCode : ""))
       if (root._refreshPending) Qt.callLater(root.refresh)
     }
   }

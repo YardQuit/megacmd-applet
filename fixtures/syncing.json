@@ -60,8 +60,6 @@
     {
       "tag": "214",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "ACTIVE",
       "percent": 62.5,
       "size": "48.00 MB",
@@ -71,8 +69,6 @@
     {
       "tag": "215",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "ACTIVE",
       "percent": 12.0,
       "size": "6.20 MB",
@@ -82,8 +78,6 @@
     {
       "tag": "216",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "QUEUED",
       "percent": 0.0,
       "size": "1.10 MB",
@@ -93,8 +87,6 @@
     {
       "tag": "217",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "QUEUED",
       "percent": 0.0,
       "size": "3.40 MB",
@@ -104,8 +96,6 @@
     {
       "tag": "218",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "QUEUED",
       "percent": 0.0,
       "size": "220.00 KB",
@@ -115,8 +105,6 @@
     {
       "tag": "209",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "COMPLETED",
       "percent": 100.0,
       "size": "2.30 MB",
@@ -126,8 +114,6 @@
     {
       "tag": "208",
       "upload": false,
-      "sync": true,
-      "backup": false,
       "state": "COMPLETED",
       "percent": 100.0,
       "size": "18.40 KB",
@@ -137,8 +123,6 @@
     {
       "tag": "207",
       "upload": true,
-      "sync": true,
-      "backup": false,
       "state": "FAILED",
       "percent": 40.0,
       "size": "9.00 MB",

@@ -138,6 +138,13 @@ impl Applet {
 
     /// Starts a status run, or, while one runs, has another run once it ends.
     fn refresh(&mut self) -> Task<Message> {
+        self.refresh_for(self.popup.is_some())
+    }
+
+    /// Like [`Self::refresh`], for a popup that is open (POPUP_OPEN) or not.
+    /// The popup's ID is set only once the surface exists, so opening it
+    /// asks for the run itself.
+    fn refresh_for(&mut self, popup_open: bool) -> Task<Message> {
         if self.status_running.is_some() {
             self.status_pending = true;
             return Task::none();
@@ -145,7 +152,10 @@ impl Applet {
         let preview = self.config.preview_name.clone();
         self.status_running = Some(preview.clone());
         self.status_pending = false;
-        let call = core::status(self.core_dir(), self.core_args(self.status_args()));
+        let call = core::status(
+            self.core_dir(),
+            self.core_args(self.status_args(popup_open)),
+        );
         Task::perform(call, move |result| {
             cosmic::Action::App(Message::Status(preview, result.map(Box::new)))
         })
@@ -153,8 +163,8 @@ impl Applet {
 
     /// The `status` command line: the check limit, the saved state to show,
     /// the settings the core builds its buttons from, each only when set,
-    /// and `--sync-log` while the popup is open and the log is on.
-    fn status_args(&self) -> Vec<String> {
+    /// and `--sync-log` while the popup is open (POPUP_OPEN) and the log is on.
+    fn status_args(&self, popup_open: bool) -> Vec<String> {
         let config = &self.config;
         let mut args: Vec<String> = vec!["status".into(), "--timeout".into(), "20".into()];
         for (option, value) in [
@@ -167,7 +177,7 @@ impl Applet {
                 args.push(format!("--{option}={value}"));
             }
         }
-        if self.sync_log && self.popup.is_some() {
+        if self.sync_log && popup_open {
             args.push("--sync-log".into());
         }
         args
@@ -252,7 +262,7 @@ impl Applet {
             },
             None,
         ));
-        Task::batch([open, self.refresh()])
+        Task::batch([open, self.refresh_for(true)])
     }
 }
 
@@ -334,7 +344,11 @@ impl cosmic::Application for Applet {
             Message::Act(button) => return self.act(button),
             Message::ActDone(button, result) => {
                 self.acting.remove(&button.args);
-                let mut tasks = vec![self.refresh(), later(AFTER_ACTION_SECS, Message::Refresh)];
+                let mut tasks = Vec::new();
+                if button.refresh {
+                    tasks.push(self.refresh());
+                    tasks.push(later(AFTER_ACTION_SECS, Message::Refresh));
+                }
                 match result {
                     Ok(_) if button.dialog => self.guided_checks = GUIDED_CHECKS,
                     Ok(_) => {}
@@ -556,7 +570,7 @@ mod tests {
         applet.config.sync_folder = "/".into();
         applet.config.backup_folder.clear();
         assert_eq!(
-            applet.status_args(),
+            applet.status_args(false),
             [
                 "status",
                 "--timeout",
@@ -573,14 +587,38 @@ mod tests {
     fn the_sync_log_is_asked_for_only_while_the_popup_is_open_and_it_is_on() {
         let mut applet = applet("syncing");
         let flag = "--sync-log".to_string();
-        assert!(!applet.status_args().contains(&flag));
+        assert!(!applet.status_args(false).contains(&flag));
         let _ = applet.update(Message::ToggleSyncLog);
         assert!(applet.sync_log);
-        assert!(!applet.status_args().contains(&flag));
+        assert!(!applet.status_args(false).contains(&flag));
         applet.popup = Some(Id::unique());
-        assert!(applet.status_args().contains(&flag));
+        assert!(applet.status_args(applet.popup.is_some()).contains(&flag));
         let _ = applet.update(Message::ToggleSyncLog);
-        assert!(!applet.sync_log && !applet.status_args().contains(&flag));
+        assert!(!applet.sync_log && !applet.status_args(true).contains(&flag));
+    }
+
+    #[test]
+    fn the_first_check_of_an_opening_popup_asks_for_the_log() {
+        let mut applet = applet("syncing");
+        applet.sync_log = true;
+        assert!(applet.popup.is_none());
+        assert!(applet.status_args(true).contains(&"--sync-log".to_string()));
+    }
+
+    #[test]
+    fn a_button_that_leaves_the_state_alone_starts_no_check() {
+        let mut applet = applet("");
+        let quiet = Action {
+            refresh: false,
+            ..button(&["open-folder", "/x"], false)
+        };
+        let _ = applet.update(Message::ActDone(quiet, Ok(String::new())));
+        assert!(applet.status_running.is_none());
+        let _ = applet.update(Message::ActDone(
+            button(&["pause", "s1"], false),
+            Ok(String::new()),
+        ));
+        assert!(applet.status_running.is_some());
     }
 
     #[test]

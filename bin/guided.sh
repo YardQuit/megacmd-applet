@@ -40,7 +40,8 @@ require_login() {
 # Lets the user pick a local folder below $HOME; prints its absolute path.
 choose_local_folder() {
   local header=$1 picked
-  picked=$(cd "$HOME" && gum file --directory --height=15 --header="$header (Enter selects, ← goes up)" "$HOME") || exit 1
+  picked=$(cd "$HOME" && gum file --directory --height=15 \
+    --header="$header (Enter selects, ← goes up)" "$HOME") || exit 1
   [[ -n $picked ]] || exit 1
   [[ -f $picked ]] && picked=$(dirname "$picked")
   [[ -d $picked ]] || die "Not a folder: $picked"

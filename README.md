@@ -18,8 +18,8 @@ niwaniwa's), KDE Plasma 6, GNOME Shell 48–51 and the COSMIC panel.
   or both; the copy not kept goes to the Trash or the MEGA Rubbish bin.
 - A desktop notification once per problem: a sync error, a file that is not
   syncing, a failed backup, being logged out, the MEGAcmd engine stopping,
-  and storage use crossing 90% and 95%. Notifications name no folder; clicking one opens the popup, which
-  shows it.
+  and storage use crossing 90% and 95%. Notifications name no folder;
+  clicking one opens the popup, which shows it.
 - The applet never starts the MEGAcmd engine by itself. When the engine is
   stopped it says so, and "Start MEGAcmd" in the popup starts it again.
 
@@ -46,10 +46,10 @@ the core reports.
 ## Installation
 
 Install the applet for your desktop, then turn on the MEGAcmd engine's login
-unit (below). Each [release](https://github.com/YardQuit/megacmd-applet/releases)
-has packages for Fedora, Ubuntu and Arch Linux, standalone files for any
-distribution, and `SHA256SUMS` for all of them; check a download before
-installing it:
+unit (below). Each
+[release](https://github.com/YardQuit/megacmd-applet/releases) has packages
+for Fedora, Ubuntu and Arch Linux, standalone files for any distribution, and
+`SHA256SUMS` for all of them; check a download before installing it:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -213,7 +213,8 @@ To stop the engine as well:
 systemctl --user disable --now mega-cmd-server.service
 ```
 
-and, if you copied the unit, `rm ~/.config/systemd/user/mega-cmd-server.service`.
+and, if you copied the unit,
+`rm ~/.config/systemd/user/mega-cmd-server.service`.
 
 Removing the applet leaves MEGAcmd's syncs and backups as they are; stopping
 the engine pauses them until it runs again. Remove them in the popup first to

@@ -294,11 +294,12 @@ fn item_row<'a>(app: &'a Applet, item: Item<'a>) -> Element<'a, Message> {
         if armed && !action.confirm.is_empty() {
             meta = action.confirm.as_str();
         }
-        buttons = buttons.push(if armed || action.confirm.is_empty() {
-            icon_button("object-select-symbolic", action.confirm.as_str(), action)
+        let (name, tip, runs) = remove_look(action, armed);
+        buttons = buttons.push(if runs {
+            icon_button(name, tip, action)
         } else {
-            button::icon(icon::from_name("user-trash-symbolic"))
-                .tooltip(action.hint.as_str())
+            button::icon(icon::from_name(name))
+                .tooltip(tip)
                 .on_press(Message::Arm(item.key.to_string()))
                 .into()
         });
@@ -319,10 +320,60 @@ fn item_row<'a>(app: &'a Applet, item: Item<'a>) -> Element<'a, Message> {
     .into()
 }
 
+/// The icon, the tooltip and whether a press runs the command of the remove
+/// button ACTION, which is ARMED when it was pressed lately. A button
+/// with a confirm text asks twice (trash icon, then check mark with that
+/// text); one without runs at once.
+fn remove_look(action: &Action, armed: bool) -> (&'static str, &str, bool) {
+    if action.confirm.is_empty() {
+        ("user-trash-symbolic", action.hint.as_str(), true)
+    } else if armed {
+        ("object-select-symbolic", action.confirm.as_str(), true)
+    } else {
+        ("user-trash-symbolic", action.hint.as_str(), false)
+    }
+}
+
 /// A button showing the icon NAME with the tooltip TIP that runs ACTION.
 fn icon_button<'a>(name: &'static str, tip: &'a str, action: &Action) -> Element<'a, Message> {
     button::icon(icon::from_name(name))
         .tooltip(tip)
         .on_press(Message::Act(action.clone()))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn remove(confirm: &str) -> Action {
+        Action {
+            hint: "Stops syncing this folder.".into(),
+            confirm: confirm.into(),
+            ..Action::default()
+        }
+    }
+
+    #[test]
+    fn a_remove_button_without_confirm_text_runs_at_once_with_its_hint() {
+        let action = remove("");
+        let look = remove_look(&action, false);
+        assert_eq!(
+            look,
+            ("user-trash-symbolic", "Stops syncing this folder.", true)
+        );
+    }
+
+    #[test]
+    fn a_remove_button_with_confirm_text_asks_twice() {
+        let action = remove("Press again to remove");
+        assert_eq!(
+            remove_look(&action, false),
+            ("user-trash-symbolic", "Stops syncing this folder.", false)
+        );
+        assert_eq!(
+            remove_look(&action, true),
+            ("object-select-symbolic", "Press again to remove", true)
+        );
+    }
 }

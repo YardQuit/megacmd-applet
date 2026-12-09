@@ -243,6 +243,15 @@ class ViewTests(CheckedTestCase):
         previewed = view.build_view(fixture("ok.json"), HOME, settings={"preview": True})
         self.assertEqual(previewed["actionsOff"], model.ACTIONS_OFF_TEXT)
 
+    def test_every_button_says_whether_a_refresh_follows_it(self):
+        shown = view.build_view(fixture("syncing.json"), HOME)
+        sync, backup = shown["syncs"][0]["actions"], shown["backups"][0]["actions"]
+        quiet = [sync["open"], backup["open"], shown["actions"]["openWeb"]]
+        loud = [sync["toggle"], sync["remove"], backup["edit"], backup["remove"], shown["actions"]["addSync"],
+                shown["actions"]["toggleAll"]]
+        self.assertEqual([button["refresh"] for button in quiet], [False] * 3)
+        self.assertEqual([button["refresh"] for button in loud], [True] * len(loud))
+
     def test_view_keeps_the_notices_it_is_given(self):
         notice = {"title": "t", "body": "b", "urgency": "normal", "icon": "cloud"}
         self.assertEqual(view.build_view(fixture("ok.json"), HOME, [notice])["notices"], [notice])
@@ -311,6 +320,7 @@ class SyncIssueTests(CheckedTestCase):
         self.assertEqual([action["args"] for action in row["actions"]],
                          [["resolve", "issue001", choice, version] for choice in ("both", "local", "cloud")])
         self.assertTrue(all(action["label"] and action["hint"] for action in row["actions"]))
+        self.assertTrue(all(action["refresh"] for action in row["actions"]))
         self.assertEqual((shown["kindText"], shown["issuesMoreText"]), (model.ISSUES_TEXT, ""))
 
     def test_an_issue_under_a_new_id_keeps_its_key(self):
@@ -325,6 +335,7 @@ class SyncIssueTests(CheckedTestCase):
     def test_another_issue_gets_a_button_that_opens_its_folder(self):
         row = view.build_view(self.status, HOME)["issues"][1]
         self.assertEqual([action["args"] for action in row["actions"]], [["open-folder", "/home/user/Documents"]])
+        self.assertFalse(row["actions"][0]["refresh"])
         self.assertEqual(row["text"], self.unreadable["reason"])
 
     def test_issues_beyond_those_shown_are_counted(self):
@@ -341,8 +352,8 @@ if __name__ == "__main__":
 
 def transfer(tag, state, upload=True, percent=0.0, size="1.00 MB", local="/home/user/Work/a.txt"):
     """One transfer as megacmd.parse_transfer_list gives it."""
-    return {"tag": str(tag), "upload": upload, "sync": True, "backup": False, "state": state, "percent": percent,
-            "size": size, "local": local, "cloud": "/Sync/Work/a.txt"}
+    return {"tag": str(tag), "upload": upload, "state": state, "percent": percent, "size": size,
+            "local": local, "cloud": "/Sync/Work/a.txt"}
 
 
 class SyncLogTests(CheckedTestCase):
@@ -371,6 +382,11 @@ class SyncLogTests(CheckedTestCase):
         found = [transfer(n, "QUEUED") for n in range(model.TRANSFERS_SHOWN + 3)]
         queued, = model.transfer_list_sections(found, {}, HOME)
         self.assertEqual((len(queued["rows"]), queued["moreText"]), (model.TRANSFERS_SHOWN, "and 3 more"))
+
+    def test_a_log_that_could_not_be_read_does_not_say_it_is_empty(self):
+        status = {**fixture("ok.json"), "transferList": [], "unread": ["sync log"]}
+        shown = view.build_view(status, HOME, settings={"syncLog": True})["syncLog"]
+        self.assertEqual((shown["shown"], shown["sections"], shown["emptyText"]), (True, [], ""))
 
     def test_an_empty_log_says_so_only_when_shown(self):
         status = {**fixture("ok.json"), "transferList": []}

@@ -33,7 +33,8 @@ Item {
     text: Glyphs.ICON_CLOUD
     color: root.color
     font.family: root.fontFamily
-    font.pixelSize: Math.max(1, Math.round(100 * root.size / Math.max(1, cloudMetrics.tightBoundingRect.width, cloudMetrics.tightBoundingRect.height)))
+    font.pixelSize: Math.max(1, Math.round(100 * root.size / Math.max(1, cloudMetrics.tightBoundingRect.width,
+                                                                       cloudMetrics.tightBoundingRect.height)))
   }
 
   StateBadge {

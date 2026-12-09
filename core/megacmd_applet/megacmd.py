@@ -264,7 +264,8 @@ def parse_backups(text):
         if row:
             current = backups.get(row["tag"])
             if current is None:
-                row.update({"maxBackups": 0, "period": "", "next": "", "lastName": "", "lastDate": "", "lastStatus": ""})
+                row.update({"maxBackups": 0, "period": "", "next": "", "lastName": "", "lastDate": "",
+                            "lastStatus": ""})
                 current = backups[row["tag"]] = row
                 order.append(row["tag"])
             in_history = False
@@ -308,20 +309,23 @@ def parse_transfers(text):
 def parse_transfer_list(text):
     """Return the transfers in `mega-transfers` output with TRANSFER_COLUMNS separated by SEPARATOR.
 
-    Each transfer is {"tag", "upload", "sync", "backup", "state", "percent",
-    "size", "local", "cloud"}: "upload" is false for a download, "sync" and
-    "backup" say whether a sync or a backup made it, "state" is one of
+    Each transfer is {"tag", "upload", "state", "percent", "size", "local",
+    "cloud"}: "upload" is false for a download, "state" is one of
     TRANSFER_STATES, and "local" and "cloud" are the file's paths on this
-    computer and in MEGA. Rows that do not have every column, a numeric tag,
-    a known state and an absolute local path are left out, so a file name
-    with a line break in it cannot pose as a transfer.
+    computer and in MEGA, kept exactly as given. Lines are split on "\n"
+    only. Rows that do not have every column, a numeric tag, a known state
+    and an absolute local path are left out, so a file name holding a
+    separator or a line break drops its row. Such a name can pose as a
+    transfer only by spelling out a whole row, with the separators, tag and
+    state, in its own name.
     """
     transfers = []
-    for line in text.splitlines():
+    for line in text.split("\n"):
         parts = line.split(SEPARATOR)
         if len(parts) != len(TRANSFER_COLUMNS):
             continue
-        kind, tag, state, progress, source, target = (part.strip() for part in parts)
+        kind, tag, state, progress = (part.strip() for part in parts[:4])
+        source, target = parts[4], parts[5]
         upload = kind.startswith("\u21d1")
         if not (upload or kind.startswith("\u21d3")) or not tag.isdigit() or state not in TRANSFER_STATES:
             continue
@@ -330,7 +334,7 @@ def parse_transfer_list(text):
             continue
         match = TRANSFER_PROGRESS.fullmatch(progress)
         transfers.append({
-            "tag": tag, "upload": upload, "sync": "\u21f5" in kind, "backup": "\u23eb" in kind, "state": state,
+            "tag": tag, "upload": upload, "state": state,
             "percent": number(match.group(1)) if match else 0.0,
             "size": re.sub(r"\s+", " ", match.group(2)) if match else "", "local": local, "cloud": cloud,
         })
@@ -485,19 +489,23 @@ def read_transfer_list(timeout):
     """Return the transfers in the queue, in its order, then the newest finished ones (see parse_transfer_list).
 
     At most QUEUE_LIMIT queued and FINISHED_LIMIT finished transfers are
-    read, sync and backup transfers among them. Returns None when
-    mega-transfers did not answer (see failed). Runs mega-transfers twice,
-    as MEGAcmd lists finished transfers before the queue and a limit would
-    otherwise cut the queue off.
+    read, sync and backup transfers among them; a finished one that is in
+    the queue as well (it finished between the two runs) is listed once, in
+    the queue. Returns None when mega-transfers did not answer (see
+    failed). Runs mega-transfers twice, as MEGAcmd lists finished transfers
+    before the queue and a limit would otherwise cut the queue off; both
+    runs share the TIMEOUT seconds.
     """
+    end = time.monotonic() + timeout
     common = ["mega-transfers", "--show-syncs", WIDE_PATHS, "--col-separator=" + SEPARATOR,
               "--output-cols=" + ",".join(TRANSFER_COLUMNS)]
     found = []
     for extra in ([f"--limit={QUEUE_LIMIT}"], ["--show-completed", "--only-completed", f"--limit={FINISHED_LIMIT}"]):
-        code, out = run(common + extra, timeout)
+        code, out = run(common + extra, max(end - time.monotonic(), 0.1))
         if failed(code, out):
             return None
-        found += parse_transfer_list(out)
+        queued = {transfer["tag"] for transfer in found}
+        found += [transfer for transfer in parse_transfer_list(out) if transfer["tag"] not in queued]
     return found
 
 

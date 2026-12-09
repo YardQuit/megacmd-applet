@@ -222,7 +222,7 @@ pub struct Issue {
 }
 
 /// A button the core offers: pressing it runs the core with `args`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Action {
     /// The button's text.
@@ -236,6 +236,23 @@ pub struct Action {
     /// Empty, or the text shown after the first press of a button that asks
     /// twice.
     pub confirm: String,
+    /// Whether MEGAcmd's state may change once the command ran, so a refresh
+    /// follows it.
+    pub refresh: bool,
+}
+
+impl Default for Action {
+    /// A button with no text or command that refreshes the state after it.
+    fn default() -> Self {
+        Self {
+            label: String::new(),
+            hint: String::new(),
+            args: Vec::new(),
+            dialog: false,
+            confirm: String::new(),
+            refresh: true,
+        }
+    }
 }
 
 /// A notification the core decided is new.
@@ -268,8 +285,9 @@ pub fn state_icon(kind: &str) -> &'static str {
 }
 
 /// The applet's own panel icon for each state the core names, or the
-/// attention icon when ATTENTION is set; states it does not know (such as
-/// "missing" and "unknown") get the attention icon too.
+/// attention icon when ATTENTION is set; states without an icon of their own
+/// (such as "missing" and "unknown") get the neutral "off" icon unless the
+/// core asks for attention.
 pub fn panel_icon(kind: &str, attention: bool) -> &'static str {
     if attention {
         return "io.github.yardquit.MegaCmd-attention-symbolic";
@@ -278,8 +296,7 @@ pub fn panel_icon(kind: &str, attention: bool) -> &'static str {
         "synced" => "io.github.yardquit.MegaCmd-synced-symbolic",
         "syncing" => "io.github.yardquit.MegaCmd-syncing-symbolic",
         "paused" => "io.github.yardquit.MegaCmd-paused-symbolic",
-        "stopped" | "off" => "io.github.yardquit.MegaCmd-off-symbolic",
-        _ => "io.github.yardquit.MegaCmd-attention-symbolic",
+        _ => "io.github.yardquit.MegaCmd-off-symbolic",
     }
 }
 
@@ -362,7 +379,10 @@ mod tests {
         assert_eq!(section.title, "In queue (35)");
         assert_eq!(section.more_text, "and 32 more");
         let row = &section.rows[0];
-        assert_eq!((row.title.as_str(), row.folder.as_str()), ("notes.md", "~/Work"));
+        assert_eq!(
+            (row.title.as_str(), row.folder.as_str()),
+            ("notes.md", "~/Work")
+        );
         assert_eq!(row.meta, "Waiting \u{b7} ~/Work");
         assert_eq!(row.percent, 62.5);
     }
@@ -376,6 +396,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(view.sync_log.empty_text, "Nothing is being synced.");
+    }
+
+    #[test]
+    fn a_button_refreshes_unless_the_core_says_it_does_not() {
+        let view: View = serde_json::from_str(
+            r#"{"syncs": [{"actions": {
+                  "toggle": {"args": ["pause", "s1"]},
+                  "open": {"args": ["open-folder", "/x"], "refresh": false}}}]}"#,
+        )
+        .unwrap();
+        let sync = &view.syncs[0].actions;
+        assert!(sync.toggle.as_ref().unwrap().refresh);
+        assert!(!sync.open.as_ref().unwrap().refresh);
     }
 
     #[test]
@@ -417,7 +450,7 @@ mod tests {
         let view = View::unknown("");
         assert_eq!(view.kind, "unknown");
         assert!(view.actions.offer.is_none() && !view.signed_in());
-        assert_eq!(panel_icon(&view.kind, false), panel_icon("warning", false));
+        assert_eq!(panel_icon(&view.kind, false), panel_icon("off", false));
     }
 
     #[test]
@@ -429,25 +462,32 @@ mod tests {
 
     #[test]
     fn every_state_has_its_own_panel_icon() {
-        let kinds = ["synced", "syncing", "paused", "error", "stopped"];
+        let kinds = ["synced", "syncing", "paused", "stopped"];
         let icons: std::collections::HashSet<_> =
             kinds.iter().map(|kind| panel_icon(kind, false)).collect();
         assert_eq!(icons.len(), kinds.len());
-        assert_eq!(panel_icon("warning", false), panel_icon("error", false));
         assert_eq!(panel_icon("off", false), panel_icon("stopped", false));
     }
 
     #[test]
     fn attention_overrides_the_states_icon() {
-        assert_eq!(panel_icon("synced", true), panel_icon("warning", false));
+        for kind in ["missing", "error", "warning", "synced"] {
+            assert_eq!(
+                panel_icon(kind, true),
+                "io.github.yardquit.MegaCmd-attention-symbolic",
+                "{kind}"
+            );
+        }
+        assert_ne!(panel_icon("error", false), panel_icon("error", true));
     }
 
     #[test]
     fn missing_and_unknown_never_look_synced() {
         for kind in ["missing", "unknown", "something-new"] {
-            assert_eq!(
+            assert_eq!(panel_icon(kind, false), panel_icon("off", false), "{kind}");
+            assert_ne!(
                 panel_icon(kind, false),
-                panel_icon("warning", false),
+                panel_icon("synced", false),
                 "{kind}"
             );
             assert_eq!(state_icon(kind), state_icon("warning"), "{kind}");

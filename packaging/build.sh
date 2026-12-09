@@ -170,7 +170,8 @@ build_arch() {
     cp packaging/arch/PKGBUILD packaging/arch/*.install "$work/"
     source_archive "$work/megacmd-applet-$version.tar.gz"
     # shellcheck disable=SC1091,SC2046
-    pacman -S --noconfirm --needed $(source "$work/PKGBUILD" && echo "${makedepends[@]}" "${checkdepends[@]}") >/dev/null
+    pacman -S --noconfirm --needed \
+        $(source "$work/PKGBUILD" && echo "${makedepends[@]}" "${checkdepends[@]}") >/dev/null
     chown -R builder "$work"
     (cd "$work" && runuser -u builder -- makepkg --noconfirm)
     cp "$work"/*.pkg.tar.zst "$out/"

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Name:           megacmd-applet
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        MEGA sync folders, backups, storage and transfers in the desktop's panel
 License:        GPL-3.0-or-later
@@ -137,6 +137,12 @@ The COSMIC panel applet; add it in Settings, Desktop, Panel, Applets.
 %license %{_licensedir}/%{name}-cosmic/THIRD-PARTY-LICENCES
 
 %changelog
+* Wed Dec 09 2026 YardQuit <yardquit@pm.me> - 0.6.1-1
+- The sync log no longer says it is empty when it could not be read, lists
+  a file once when it finishes while being read, and keeps odd file names.
+- The GNOME menu keeps its focus while the sync log changes; KDE applies
+  new terminal and folder settings at once.
+
 * Wed Dec 09 2026 YardQuit <yardquit@pm.me> - 0.6.0-1
 - A sync log in every popup lists the files being synced, those waiting in
   the queue and the last ones synced.

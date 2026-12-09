@@ -243,7 +243,7 @@ class IssueItem extends PopupMenu.PopupBaseMenuItem {
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
         box.add_child(plainLabel(title, Pango.EllipsizeMode.MIDDLE));
         box.add_child(dimLabel(syncTitle, Pango.EllipsizeMode.MIDDLE));
-        for (const line of [text, ...lines])
+        for (const line of [text, ...(lines ?? [])].filter(Boolean))
             box.add_child(dimLabel(line, Pango.EllipsizeMode.NONE));
 
         const buttons = new ButtonFlow({style_class: 'megacmd-issue-buttons', x_expand: true});

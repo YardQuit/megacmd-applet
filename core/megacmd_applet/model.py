@@ -97,6 +97,30 @@ FAILED_BACKUP = re.compile(r"INCOMPLETE|ABORTED|MISCARRIED|FAILED")
 # Backup row states and their badge colours ("" for none).
 BACKUP_COLOUR = {"error": "red", "synced": "green", "pending": ""}
 
+# Labels for the sync log: the toggle, its hint and the note for an empty log.
+TRANSFER_LIST_TEXT = {"show": "Show sync log", "hide": "Hide sync log",
+                      "hint": "Lists the files being synced now, those waiting their turn and the last ones synced.",
+                      "empty": "No files are syncing or waiting, and none synced lately."}
+# The sync log's groups: key, title and the transfer states in it.
+TRANSFER_GROUPS = (("active", "Syncing now", ("ACTIVE", "COMPLETING", "RETRYING")),
+                   ("queued", "In queue", ("QUEUED", "PAUSED")),
+                   ("finished", "Recently synced", ("COMPLETED", "FAILED", "CANCELLED")))
+# Most files the sync log shows in one group.
+TRANSFERS_SHOWN = 10
+# What is happening to a file in each transfer state: for an upload, for a download.
+TRANSFER_VERBS = {
+    "ACTIVE": ("Uploading", "Downloading"),
+    "COMPLETING": ("Finishing upload", "Finishing download"),
+    "RETRYING": ("Retrying upload", "Retrying download"),
+    "QUEUED": ("Waiting to upload", "Waiting to download"),
+    "PAUSED": ("Upload paused", "Download paused"),
+    "COMPLETED": ("Uploaded", "Downloaded"),
+    "FAILED": ("Upload failed", "Download failed"),
+    "CANCELLED": ("Upload cancelled", "Download cancelled"),
+}
+# Transfer states whose size is left out of the sync log, as nothing of it arrived.
+FAILED_TRANSFER = ("FAILED", "CANCELLED")
+
 UNITS = ("B", "KB", "MB", "GB", "TB", "PB")
 # Units of MEGAcmd's period format, e.g. "1m12d3h": "m" is months, "M" minutes.
 PERIOD_UNITS = {"y": "year", "m": "month", "d": "day", "h": "hour", "M": "minute", "s": "second"}
@@ -331,6 +355,61 @@ def transfers_text(transfers):
         lines.append(transfer_line(transfers["uploads"], "up", transfers.get("uploaded"),
                                    transfers.get("uploadTotal"), transfers.get("uploadPercent")))
     return "\n".join(lines)
+
+
+def transfer_text(transfer):
+    """What is happening to one file of the transfer list, e.g. "↑ Uploading · 45% of 10.77 MB"."""
+    upload = bool(transfer.get("upload"))
+    arrow = "\u2191" if upload else "\u2193"
+    state = transfer.get("state") or ""
+    size = transfer.get("size") or ""
+    if state in ("ACTIVE", "COMPLETING", "RETRYING"):
+        verb = TRANSFER_VERBS[state][0 if upload else 1]
+        return f"{arrow} {verb} · {fixed(number(transfer.get('percent')), 0)}% of {size}" if size else f"{arrow} {verb}"
+    verb = TRANSFER_VERBS.get(state, ("", ""))[0 if upload else 1]
+    return " · ".join(part for part in (f"{arrow} {verb}", "" if state in FAILED_TRANSFER else size) if part)
+
+
+def transfer_list_sections(transfers, summary, home):
+    """The sync log: TRANSFERS (see megacmd.parse_transfer_list) grouped for showing.
+
+    Returns a list of {"key", "title", "rows", "moreText"} for the groups
+    with files in them: "active" (being transferred), "queued" (waiting) and
+    "finished" (lately done or given up). SUMMARY is the transfer summary
+    (see megacmd.parse_transfers), whose counts tell how many more files
+    wait than are listed. Each row is {"key", "title", "text", "folder",
+    "meta", "percent"}: the file's name, what is happening to it, its
+    folder on this computer with HOME shortened to "~", the line to show
+    under the name (text and folder), and how far it got.
+    """
+    groups = {key: [] for key, _, _ in TRANSFER_GROUPS}
+    for transfer in transfers or []:
+        state = transfer.get("state")
+        key = next((key for key, _, states in TRANSFER_GROUPS if state in states), None)
+        if key:
+            groups[key].append(transfer)
+    ongoing = number((summary or {}).get("downloads")) + number((summary or {}).get("uploads"))
+    waiting = max(0, int(ongoing) - len(groups["active"]))
+    counts = {"active": len(groups["active"]), "queued": max(waiting, len(groups["queued"])), "finished": 0}
+    sections = []
+    for key, title, _ in TRANSFER_GROUPS:
+        rows = [transfer_row(transfer, home) for transfer in groups[key][:TRANSFERS_SHOWN]]
+        if not rows:
+            continue
+        more = max(counts[key], len(groups[key])) - len(rows)
+        sections.append({"key": key, "title": f"{title} ({grouped(counts[key])})" if counts[key] else title,
+                         "rows": rows, "moreText": f"and {grouped(more)} more" if more > 0 else ""})
+    return sections
+
+
+def transfer_row(transfer, home):
+    """One file of the sync log: its key, name, what is happening to it, local folder, second line and progress."""
+    local = str(transfer.get("local") or "")
+    folder, _, name = local.rpartition("/")
+    text = transfer_text(transfer)
+    shown = home_path(folder or "/", home)
+    return {"key": f"transfer:{transfer.get('tag')}", "title": name or local, "text": text, "folder": shown,
+            "meta": f"{text} · {shown}", "percent": number(transfer.get("percent"))}
 
 
 def storage_level(percent):

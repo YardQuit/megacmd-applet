@@ -7,7 +7,7 @@ import "megacmd/qml"
 import "megacmd/qml/Glyphs.js" as Glyphs
 
 // The state of `mega` (a MegaService) with its actions: the account and its
-// state, storage and transfers, files that are not syncing, the sync folders
+// state, storage and transfers, the sync log, files that are not syncing, the sync folders
 // and backups with their buttons, and links to add more or open mega.nz.
 // When MEGAcmd is not running or not logged in, it offers that instead.
 //
@@ -214,6 +214,20 @@ FocusScope {
           font.pixelSize: root.style.fontSizeSmall
           elide: Text.ElideRight
         }
+      }
+
+      PanelRow {
+        visible: root.mega.ready
+        panel: root
+        target: "syncLog"
+        title: root.mega.syncLogLabel
+        meta: root.mega.syncLogHint
+      }
+
+      SyncLog {
+        visible: root.mega.ready && root.mega.syncLogVisible
+        mega: root.mega
+        style: root.style
       }
 
       Rule { visible: root.mega.ready }

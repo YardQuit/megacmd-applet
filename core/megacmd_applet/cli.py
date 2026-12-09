@@ -8,7 +8,7 @@
 
     megacmd-applet status [--timeout S] [--preview NAME]
                           [--terminal COMMAND] [--sync-folder FOLDER]
-                          [--backup-folder FOLDER]
+                          [--backup-folder FOLDER] [--sync-log]
                           [--home PATH] [--fixture FILE]
                           [--state FILE] [--fresh] [--no-notices]
         Print the view (see view.py) as one JSON object and exit 0, also
@@ -22,6 +22,9 @@
         the live one, and start it afresh when a different NAME is shown.
         --terminal, --sync-folder and --backup-folder are the applet's
         settings that go into the view's buttons for the guided dialogs.
+        --sync-log also lists the files being synced, waiting and lately
+        synced (the view's "syncLog"); applets pass it only while the log
+        is on screen, as it asks MEGAcmd for more.
         For tests: --fixture shows a saved state from any file, --home sets
         the home folder shortened to "~", --state names another state file,
         --fresh forgets what it recorded and --no-notices leaves it alone.
@@ -88,7 +91,7 @@ def read_status(args):
             return megacmd.load_fixture(args.fixture), args.home
         if args.megacmd_dir:
             actions.use_megacmd_dir(args.megacmd_dir)
-        return megacmd.collect(args.timeout), args.home
+        return megacmd.collect(args.timeout, transfer_list=args.sync_log), args.home
     except (actions.ActionError, OSError, ValueError) as error:
         return megacmd.unreadable_status(str(error)), args.home
 
@@ -108,7 +111,7 @@ def status_command(args):
     if args.preview is not None:
         found = [{**notice, "title": PREVIEW_TITLE.format(notice["title"])} for notice in found]
     settings = {"terminal": args.terminal, "syncFolder": args.sync_folder, "backupFolder": args.backup_folder,
-                "preview": args.preview is not None}
+                "preview": args.preview is not None, "syncLog": args.sync_log}
     print(json.dumps(view.build_view(status, home, found, settings)))
     return 0
 
@@ -125,6 +128,7 @@ def parser():
     status.add_argument("--terminal", default="", help="command the guided dialogs open in")
     status.add_argument("--sync-folder", default="/", help="MEGA folder the add-sync dialog suggests")
     status.add_argument("--backup-folder", default="/Backups", help="MEGA folder the add-backup dialog suggests")
+    status.add_argument("--sync-log", action="store_true", help="list the files being synced and waiting")
     status.add_argument("--home", default=os.path.expanduser("~"), help="home folder shortened to ~")
     status.add_argument("--fixture", help="print this saved state instead of MEGAcmd's")
     status.add_argument("--state", help="notification state file")

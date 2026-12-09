@@ -13,7 +13,7 @@ import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/ex
 
 import {isCancelled, runCore} from './core.js';
 import {Notifier} from './notifications.js';
-import {IssueItem, ItemRow, textItem} from './rows.js';
+import {IssueItem, ItemRow, SyncLogRow, ToggleItem, textItem} from './rows.js';
 
 // The symbolic icon of each state the shared core names, for the badge and rows.
 const STATE_ICONS = {
@@ -97,6 +97,7 @@ class MegaIndicator extends PanelMenu.Button {
         this._armedKey = '';
         this._rows = new Map();
         this._syncSwitch = null;
+        this._syncLogOn = false;
         this._statusRunning = false;
         this._statusPending = false;
         this._guidedChecks = 0;
@@ -188,6 +189,8 @@ class MegaIndicator extends PanelMenu.Button {
         const args = ['status', '--timeout', '20'];
         if (preview !== '')
             args.push(`--preview=${preview}`);
+        if (this._syncLogOn && this.menu.isOpen)
+            args.push('--sync-log');
         for (const [key, option] of Object.entries(STATUS_OPTIONS)) {
             const value = this._settings.get_string(key);
             if (value)
@@ -304,7 +307,7 @@ class MegaIndicator extends PanelMenu.Button {
         if (this._destroyed)
             return;
         const view = this._view;
-        const shown = JSON.stringify([view, this._note]);
+        const shown = JSON.stringify([view, this._note, this._syncLogOn]);
         if (shown === this._shown) {
             this._syncSwitch?.setToggleState(view.anyRunning === true);
             return;
@@ -357,12 +360,39 @@ class MegaIndicator extends PanelMenu.Button {
             this.menu.addMenuItem(textItem(_('Stored: %s').format(view.usageText), {warning: view.storageLevel > 0}));
         if (view.transfersText)
             this.menu.addMenuItem(textItem(view.transfersText));
+        this._addSyncLog(view);
         const toggleAll = view.actions.toggleAll;
         if (toggleAll) {
             this._syncSwitch = new PopupMenu.PopupSwitchMenuItem(_('Syncing'), view.anyRunning === true);
             this._syncSwitch.connect('toggled', () => this._runButton(toggleAll));
             this.menu.addMenuItem(this._syncSwitch);
         }
+    }
+
+    // Adds the sync log's toggle and, while the log is on, its sections.
+    // The log is on only in memory, and is asked of the core only while the
+    // menu is open.
+    _addSyncLog(view) {
+        const log = view.syncLog;
+        if (!log)
+            return;
+        const toggle = new ToggleItem(this._syncLogOn ? log.hideLabel : log.showLabel, log.hint, () => {
+            this._syncLogOn = !this._syncLogOn;
+            this._showView();
+            this.refresh();
+        });
+        this.menu.addMenuItem(toggle);
+        if (!this._syncLogOn || !log.shown)
+            return;
+        for (const section of log.sections) {
+            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(section.title));
+            for (const row of section.rows)
+                this.menu.addMenuItem(new SyncLogRow(row));
+            if (section.moreText)
+                this.menu.addMenuItem(textItem(section.moreText, {dim: true}));
+        }
+        if (log.emptyText)
+            this.menu.addMenuItem(textItem(log.emptyText, {dim: true}));
     }
 
     // Adds the row for ITEM, a sync or backup of the view, with the buttons

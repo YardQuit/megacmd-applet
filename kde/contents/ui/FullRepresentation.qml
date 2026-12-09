@@ -8,9 +8,9 @@ import org.kde.kirigami as Kirigami
 
 // The overall state with a switch that pauses or resumes all syncing, the
 // account's storage and transfers, the files that are not syncing with
-// their buttons, the sync folders and backups with their buttons, and the
-// actions to add more. Otherwise the state and, when the
-// core offers one, a button that logs in or starts MEGAcmd.
+// their buttons, the sync log when it is on, the sync folders and backups
+// with their buttons, and the actions to add more. Otherwise the state and,
+// when the core offers one, a button that logs in or starts MEGAcmd.
 PlasmaExtras.Representation {
     id: full
 
@@ -121,6 +121,72 @@ PlasmaExtras.Representation {
                 opacity: 0.7
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+            }
+
+            PlasmaComponents3.Button {
+                visible: root.showAccount && root.view.syncLog !== undefined
+                flat: true
+                icon.name: "view-list-details"
+                text: !root.view.syncLog ? ""
+                      : root.syncLog ? root.view.syncLog.hideLabel : root.view.syncLog.showLabel
+                onClicked: root.toggleSyncLog()
+                PlasmaComponents3.ToolTip.text: root.view.syncLog ? root.view.syncLog.hint : ""
+                PlasmaComponents3.ToolTip.visible: hovered && PlasmaComponents3.ToolTip.text !== ""
+            }
+            Repeater {
+                model: root.showAccount && root.syncLog && root.view.syncLog && root.view.syncLog.shown
+                       ? root.view.syncLog.sections : []
+                ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Kirigami.Heading {
+                        level: 4
+                        text: modelData.title
+                        textFormat: Text.PlainText
+                        Layout.topMargin: Kirigami.Units.largeSpacing
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+                    Repeater {
+                        model: modelData.rows
+                        ColumnLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 0
+                            PlasmaComponents3.Label {
+                                text: modelData.title
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                            }
+                            PlasmaComponents3.Label {
+                                text: modelData.meta
+                                textFormat: Text.PlainText
+                                opacity: 0.7
+                                font: Kirigami.Theme.smallFont
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                    PlasmaComponents3.Label {
+                        visible: text !== ""
+                        text: modelData.moreText || ""
+                        textFormat: Text.PlainText
+                        opacity: 0.7
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+            PlasmaComponents3.Label {
+                visible: root.showAccount && root.syncLog && text !== ""
+                text: root.view.syncLog && root.view.syncLog.shown ? root.view.syncLog.emptyText || "" : ""
+                textFormat: Text.PlainText
+                opacity: 0.7
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
             }
 
             Kirigami.Heading {

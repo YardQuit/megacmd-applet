@@ -5,7 +5,7 @@ import QtQuick
 // What the MEGA panels share, for the MegaService `mega`: the section
 // headings, the rows as keyboard targets, the cursor that moves over them, the
 // key map and what each row does by running the core's buttons. Targets, in
-// display order: "header" (while there are syncs to pause), each sync's key,
+// display order: "header" (while there are syncs to pause), "syncLog", each sync's key,
 // "addSync", each backup's key, "addBackup", "web"; or "login" when the view
 // offers to log in or start MEGAcmd. A panel draws the cursor where
 // hasCursor() says and feeds its keys to handleKey() or handleText(); move()
@@ -31,7 +31,7 @@ QtObject {
   readonly property var targets: {
     var actions = mega ? mega.actions : null
     if (!mega || !mega.ready) return actions && actions.offer ? ["login"] : []
-    var list = actions && actions.toggleAll ? ["header"] : []
+    var list = actions && actions.toggleAll ? ["header", "syncLog"] : ["syncLog"]
     for (var i = 0; i < mega.syncs.length; i++) list.push(mega.syncs[i].key)
     list.push("addSync")
     for (var j = 0; j < mega.backups.length; j++) list.push(mega.backups[j].key)
@@ -125,7 +125,10 @@ QtObject {
   }
 
   // Runs the main button of the row TARGET names.
-  function activate(target) { mega.runButton(mainButton(target)) }
+  function activate(target) {
+    if (target === "syncLog") mega.toggleSyncLog()
+    else mega.runButton(mainButton(target))
+  }
 
   // Opens the schedule and versions of the backup TARGET names.
   function editTarget(target) {

@@ -11,6 +11,8 @@ niwaniwa's), KDE Plasma 6, GNOME Shell 48–51 and the COSMIC panel.
 - A popup to pause, resume, add and remove sync folders and scheduled,
   versioned backups, with storage use and transfer progress, and a switch
   that pauses or resumes all syncing.
+- A sync log, shown on request, listing the files being synced now, those
+  waiting in the queue and the last ones synced.
 - The files MEGA cannot sync, listed in the popup. When a file was changed
   both here and in MEGA, one button keeps this computer's copy, MEGA's copy
   or both; the copy not kept goes to the Trash or the MEGA Rubbish bin.
@@ -246,6 +248,15 @@ does nothing and says so. Other problems, such as a file that cannot be
 read, offer **Open folder**; `mega-sync-issues --detail --all` in a terminal
 shows every issue in full.
 
+**Show sync log**, under the transfer progress, lists the files MEGA is
+working on: under **Syncing now** the files being uploaded or downloaded,
+with how far each got; under **In queue** the next files waiting their turn,
+with how many wait in all; under **Recently synced** the last files done, or
+given up. Each file shows its folder on this computer. The log follows the
+transfers while the popup is open, and **Hide sync log** closes it. It
+includes backups and transfers started outside a sync, as MEGAcmd runs them
+in the same queue.
+
 **Add sync…** and **Add backup…** open a short guided dialog in a terminal:
 pick the local folder, confirm or change the suggested MEGA folder and, for a
 backup, choose the schedule and how many backups to keep. Each backup is a
@@ -322,7 +333,9 @@ The core runs on its own as `bin/megacmd-applet`:
 
 `status --preview NAME` shows the saved state `fixtures/NAME.json` instead of
 asking MEGAcmd. `status --terminal=CMD --sync-folder=DIR --backup-folder=DIR`
-pass a desktop's settings into the buttons that open guided dialogs. A status
+pass a desktop's settings into the buttons that open guided dialogs.
+`status --sync-log` also lists the files being synced, waiting and lately
+synced, with two more calls to `mega-transfers`. A status
 check stops after 60 seconds in all, however slow MEGAcmd is.
 `--megacmd-dir=DIR`, given before the command, searches DIR for MEGAcmd's
 commands before the `PATH`. Actions exit with status 1 and the reason on

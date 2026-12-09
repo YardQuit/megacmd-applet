@@ -22,6 +22,8 @@ PlasmoidItem {
     property string armedKey: ""
     property bool statusRunning: false
     property bool statusPending: false
+    // Whether the sync log is on. Kept in memory only; off at start.
+    property bool syncLog: false
 
     readonly property string coreDir: decodeURIComponent(String(Qt.resolvedUrl("../megacmd")).replace(/^file:\/\//, ""))
     readonly property string previewName: String(Plasmoid.configuration.previewName || "")
@@ -107,6 +109,7 @@ PlasmoidItem {
         var preview = previewName
         var args = ["status", "--timeout", "20"]
         if (preview !== "") args.push("--preview=" + preview)
+        if (expanded && syncLog) args.push("--sync-log")
         var settings = { terminal: "--terminal=", syncFolder: "--sync-folder=", backupFolder: "--backup-folder=" }
         for (var name in settings) {
             var value = Plasmoid.configuration[name]
@@ -145,6 +148,12 @@ PlasmoidItem {
             iconName: noticeIcons[notice.icon] || noticeIcons.error,
             urgency: notice.urgency === "critical" ? Notification.HighUrgency : Notification.NormalUrgency
         }).sendEvent()
+    }
+
+    // Turns the sync log on or off and refreshes at once.
+    function toggleSyncLog() {
+        syncLog = !syncLog
+        refresh()
     }
 
     function showActionStatus(text) {

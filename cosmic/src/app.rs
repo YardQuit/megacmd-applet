@@ -61,6 +61,8 @@ pub struct Applet {
     status_pending: bool,
     /// How many guided-dialog checks are left.
     guided_checks: u32,
+    /// Whether the sync log is on; kept in memory only, off at the start.
+    pub(crate) sync_log: bool,
     /// The actions running now, so the same one is not started twice.
     acting: HashSet<Vec<String>>,
 }
@@ -82,6 +84,8 @@ pub enum Message {
     Act(Action),
     /// The button's command ended.
     ActDone(Action, Result<String, String>),
+    /// Show or hide the sync log.
+    ToggleSyncLog,
     /// Check again while a guided dialog may be open.
     GuidedCheck,
     /// Arm the remove button of the row with this key.
@@ -112,6 +116,7 @@ impl Applet {
             status_running: None,
             status_pending: false,
             guided_checks: 0,
+            sync_log: false,
             acting: HashSet::new(),
         }
     }
@@ -146,8 +151,9 @@ impl Applet {
         })
     }
 
-    /// The `status` command line: the check limit, the saved state to show
-    /// and the settings the core builds its buttons from, each only when set.
+    /// The `status` command line: the check limit, the saved state to show,
+    /// the settings the core builds its buttons from, each only when set,
+    /// and `--sync-log` while the popup is open and the log is on.
     fn status_args(&self) -> Vec<String> {
         let config = &self.config;
         let mut args: Vec<String> = vec!["status".into(), "--timeout".into(), "20".into()];
@@ -160,6 +166,9 @@ impl Applet {
             if !value.is_empty() {
                 args.push(format!("--{option}={value}"));
             }
+        }
+        if self.sync_log && self.popup.is_some() {
+            args.push("--sync-log".into());
         }
         args
     }
@@ -332,6 +341,10 @@ impl cosmic::Application for Applet {
                     Err(error) => tasks.push(self.show_status(error)),
                 }
                 return Task::batch(tasks);
+            }
+            Message::ToggleSyncLog => {
+                self.sync_log = !self.sync_log;
+                return self.refresh();
             }
             Message::GuidedCheck => {
                 self.guided_checks = self.guided_checks.saturating_sub(1);
@@ -554,6 +567,20 @@ mod tests {
             ]
             .map(String::from)
         );
+    }
+
+    #[test]
+    fn the_sync_log_is_asked_for_only_while_the_popup_is_open_and_it_is_on() {
+        let mut applet = applet("syncing");
+        let flag = "--sync-log".to_string();
+        assert!(!applet.status_args().contains(&flag));
+        let _ = applet.update(Message::ToggleSyncLog);
+        assert!(applet.sync_log);
+        assert!(!applet.status_args().contains(&flag));
+        applet.popup = Some(Id::unique());
+        assert!(applet.status_args().contains(&flag));
+        let _ = applet.update(Message::ToggleSyncLog);
+        assert!(!applet.sync_log && !applet.status_args().contains(&flag));
     }
 
     #[test]

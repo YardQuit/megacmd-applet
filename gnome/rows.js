@@ -1,4 +1,4 @@
-// rows.js: sync folder, backup and sync issue rows of the MEGA extension's menu.
+// rows.js: sync folder, backup, sync issue and sync log rows of the MEGA extension's menu.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Clutter from 'gi://Clutter';
@@ -258,6 +258,44 @@ class IssueItem extends PopupMenu.PopupBaseMenuItem {
             buttons.add_child(button);
         }
         box.add_child(buttons);
+        this.add_child(box);
+    }
+});
+
+/**
+ * A menu item that runs CALLBACK when pressed and leaves the menu open, for
+ * switching something shown in the menu itself.
+ *
+ * Construct with (text, hint, callback); HINT is the item's description for
+ * assistive technology.
+ */
+export const ToggleItem = GObject.registerClass(
+class ToggleItem extends PopupMenu.PopupMenuItem {
+    _init(text, hint, callback) {
+        super._init(text);
+        this._callback = callback;
+        this.accessible_description = hint;
+    }
+
+    activate(_event) {
+        this._callback();
+    }
+});
+
+/**
+ * A menu row for one file in the sync log: its name and, dimmed below it,
+ * what is happening to it. It has no buttons and cannot be focused.
+ *
+ * Construct with the core's row {title, meta}. Both are plain text, shortened
+ * with an ellipsis so they never widen the menu.
+ */
+export const SyncLogRow = GObject.registerClass(
+class SyncLogRow extends PopupMenu.PopupBaseMenuItem {
+    _init({title, meta}) {
+        super._init({activate: false, can_focus: false, reactive: false});
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
+        box.add_child(plainLabel(title, Pango.EllipsizeMode.MIDDLE));
+        box.add_child(dimLabel(meta, Pango.EllipsizeMode.END));
         this.add_child(box);
     }
 });

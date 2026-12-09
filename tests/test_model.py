@@ -337,3 +337,43 @@ class SyncIssueTests(CheckedTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def transfer(tag, state, upload=True, percent=0.0, size="1.00 MB", local="/home/user/Work/a.txt"):
+    """One transfer as megacmd.parse_transfer_list gives it."""
+    return {"tag": str(tag), "upload": upload, "sync": True, "backup": False, "state": state, "percent": percent,
+            "size": size, "local": local, "cloud": "/Sync/Work/a.txt"}
+
+
+class SyncLogTests(CheckedTestCase):
+    """The sync log: what each file is doing, grouped."""
+
+    def test_each_state_says_what_happens_to_the_file(self):
+        self.assertEqual(model.transfer_text(transfer(1, "ACTIVE", percent=45.4, size="10.77 MB")),
+                         "\u2191 Uploading · 45% of 10.77 MB")
+        self.assertEqual(model.transfer_text(transfer(1, "QUEUED", upload=False)),
+                         "\u2193 Waiting to download · 1.00 MB")
+        self.assertEqual(model.transfer_text(transfer(1, "COMPLETED")), "\u2191 Uploaded · 1.00 MB")
+        self.assertEqual(model.transfer_text(transfer(1, "FAILED", upload=False)), "\u2193 Download failed")
+
+    def test_files_are_grouped_and_the_queue_counted_from_the_summary(self):
+        found = [transfer(1, "ACTIVE"), transfer(2, "QUEUED"), transfer(3, "PAUSED"), transfer(4, "COMPLETED"),
+                 transfer(5, "CANCELLED")]
+        sections = model.transfer_list_sections(found, {"uploads": 40, "downloads": 1}, HOME)
+        self.assertEqual([(s["key"], s["title"], len(s["rows"]), s["moreText"]) for s in sections],
+                         [("active", "Syncing now (1)", 1, ""), ("queued", "In queue (40)", 2, "and 38 more"),
+                          ("finished", "Recently synced", 2, "")])
+        text = "\u2191 Uploading · 0% of 1.00 MB"
+        self.assertEqual(sections[0]["rows"][0], {"key": "transfer:1", "title": "a.txt", "text": text,
+                                                  "folder": "~/Work", "meta": text + " · ~/Work", "percent": 0.0})
+
+    def test_a_group_shows_at_most_its_share_and_counts_the_rest(self):
+        found = [transfer(n, "QUEUED") for n in range(model.TRANSFERS_SHOWN + 3)]
+        queued, = model.transfer_list_sections(found, {}, HOME)
+        self.assertEqual((len(queued["rows"]), queued["moreText"]), (model.TRANSFERS_SHOWN, "and 3 more"))
+
+    def test_an_empty_log_says_so_only_when_shown(self):
+        status = {**fixture("ok.json"), "transferList": []}
+        self.assertEqual(view.build_view(status, HOME, settings={"syncLog": True})["syncLog"]["emptyText"],
+                         model.TRANSFER_LIST_TEXT["empty"])
+        self.assertEqual(view.build_view(status, HOME)["syncLog"]["emptyText"], "")

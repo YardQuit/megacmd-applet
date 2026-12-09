@@ -9,7 +9,7 @@ use cosmic::widget::{button, divider, icon, scrollable, text, tooltip};
 use cosmic::{Application, Element};
 
 use crate::app::{Applet, Message};
-use crate::model::{Action, Issue, state_icon};
+use crate::model::{Action, Issue, LogRow, state_icon};
 
 /// The popup's width, room for a folder pair on one line.
 pub const WIDTH: f32 = 440.0;
@@ -38,6 +38,7 @@ pub fn view(app: &Applet) -> Element<'_, Message> {
 
     if view.signed_in() {
         content = content.push(account(app));
+        content = content.push(sync_log(app));
         content = content.push(panel_button(actions.toggle_all.as_ref()));
         content = content.push(separator());
         if !view.issues.is_empty() {
@@ -136,6 +137,60 @@ fn account(app: &Applet) -> Element<'_, Message> {
         lines = lines.push(text::caption(view.transfers_text.as_str()));
     }
     padded_control(lines).into()
+}
+
+/// The sync log's toggle and, while the log is on, its sections: each a
+/// heading, the transfers and a dimmed note on further ones. The labels and
+/// notes come from the core.
+fn sync_log(app: &Applet) -> Element<'_, Message> {
+    let log = &app.view.sync_log;
+    let label = if app.sync_log {
+        &log.hide_label
+    } else {
+        &log.show_label
+    };
+    let mut lines = column![tooltip(
+        menu_button(text::body(label.as_str())).on_press(Message::ToggleSyncLog),
+        text::caption(log.hint.as_str()),
+        tooltip::Position::Bottom,
+    )];
+    if app.sync_log && log.shown {
+        for section in &log.sections {
+            lines = lines.push(heading(&section.title));
+            for row in &section.rows {
+                lines = lines.push(log_row(row));
+            }
+            if !section.more_text.is_empty() {
+                lines = lines.push(dimmed(&section.more_text));
+            }
+        }
+        if !log.empty_text.is_empty() {
+            lines = lines.push(dimmed(&log.empty_text));
+        }
+    }
+    lines.into()
+}
+
+/// A dimmed, wrapping note.
+fn dimmed(note: &str) -> Element<'_, Message> {
+    padded_control(text::caption(note).wrapping(Wrapping::WordOrGlyph)).into()
+}
+
+/// One transfer of the sync log: the file's name and under it what happens,
+/// both cut short with an ellipsis so they never widen the popup.
+fn log_row(row: &LogRow) -> Element<'_, Message> {
+    padded_control(
+        column![
+            text::body(row.title.as_str())
+                .wrapping(Wrapping::None)
+                .width(Length::Fill),
+            text::caption(row.meta.as_str())
+                .wrapping(Wrapping::None)
+                .width(Length::Fill),
+        ]
+        .width(Length::Fill),
+    )
+    .into()
 }
 
 /// The text style of a warning, in the theme's colour for negative states.

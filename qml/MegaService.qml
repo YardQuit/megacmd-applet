@@ -9,7 +9,8 @@ import Quickshell.Io
 // what they mean, hands on the notices the core raises (see noticeArrived),
 // and runs the core's actions for the panels. Polling starts once a panel has
 // handed over the widget's settings (see configure); it is quick while a
-// panel is open on any screen (see setPanelOpen) and every
+// panel is open on any screen (see setPanelOpen), where it also reads the
+// files being synced while the sync log is on, and every
 // `refreshIntervalSec` otherwise. Setting `previewName` to the name of a saved
 // state in fixtures/ shows that state instead; its buttons do nothing (see
 // runButton).
@@ -44,6 +45,23 @@ Item {
   property string usageText: ""
   property int storageLevel: 0
   property string transfersText: ""
+  // The sync log (see "megacmd-applet status --sync-log"): the toggle's
+  // labels and hint, and the groups of files {key, title, rows, moreText}
+  // that the core read while the log was on. Panels draw the sections only
+  // while `syncLogVisible`.
+  property string syncLogShowLabel: ""
+  property string syncLogHideLabel: ""
+  property string syncLogHint: ""
+  property var syncLogSections: []
+  property string syncLogEmptyText: ""
+  property bool syncLogShown: false
+  // Whether the sync log is on: held in memory only, off at the start; see
+  // toggleSyncLog().
+  property bool syncLogOn: false
+  // True when a panel should draw the log's sections.
+  readonly property bool syncLogVisible: syncLogOn && syncLogShown
+  // The toggle's label for the log's present state.
+  readonly property string syncLogLabel: syncLogOn ? syncLogHideLabel : syncLogShowLabel
   // The core's buttons (see "megacmd-applet status"): offer, addSync,
   // addBackup, openWeb and toggleAll, each {label, hint, args, dialog,
   // confirm} or null; every sync and backup carries its own in `actions`.
@@ -112,6 +130,13 @@ Item {
     if (fastRefresh && !wasFast) refresh()
   }
 
+  // Turns the sync log on or off and refreshes at once. The log is not a core
+  // action, so it works in a preview too.
+  function toggleSyncLog() {
+    syncLogOn = !syncLogOn
+    refresh()
+  }
+
   // The core's command line with ARGS, with the MEGAcmd folder set.
   function core(args) {
     return ["python3", "-I", cli].concat(megacmdDir !== "" ? ["--megacmd-dir=" + megacmdDir] : [], args)
@@ -135,6 +160,7 @@ Item {
     var args = ["status"].concat(previewName !== "" ? ["--preview", previewName] : ["--timeout", "20"])
     var options = { "--terminal": guidedTerminal, "--sync-folder": syncFolder, "--backup-folder": backupFolder }
     for (var name in options) if (options[name] !== "") args.push(name + "=" + options[name])
+    if (syncLogOn && fastRefresh) args.push("--sync-log")
     statusProcess.command = core(args)
     statusProcess.running = true
   }
@@ -166,6 +192,13 @@ Item {
     usageText = String(data.usageText || "")
     storageLevel = Number(data.storageLevel || 0)
     transfersText = String(data.transfersText || "")
+    var log = data.syncLog || ({})
+    syncLogShown = log.shown === true
+    syncLogShowLabel = String(log.showLabel || "")
+    syncLogHideLabel = String(log.hideLabel || "")
+    syncLogHint = String(log.hint || "")
+    syncLogSections = log.sections || []
+    syncLogEmptyText = String(log.emptyText || "")
     syncs = data.syncs || []
     backups = data.backups || []
     issues = data.issues || []

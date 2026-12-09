@@ -26,6 +26,12 @@ and adds:
     "actions": {"offer", "addSync",     the panel's buttons; "offer" is null
                 "addBackup", "openWeb", when there is nothing to offer and
                 "toggleAll"}            "toggleAll" when there are no syncs
+    "syncLog": {"shown", "showLabel",   the sync log: whether it was read
+                "hideLabel", "hint",    (status --sync-log), the toggle's
+                "sections",             labels and hint, its groups of files
+                "emptyText"}            (see model.transfer_list_sections)
+                                        and, when shown with none, the note
+                                        to show instead
     "actionsOff"                        "" or, while a saved state is
                                         previewed, the note to show instead
                                         of running any action
@@ -48,7 +54,8 @@ Applets show these fields as they are, so every desktop says the same.
 from . import megacmd, model
 
 # The settings build_view() uses when it is given none.
-DEFAULT_SETTINGS = {"terminal": "", "syncFolder": "/", "backupFolder": "/Backups", "preview": False}
+DEFAULT_SETTINGS = {"terminal": "", "syncFolder": "/", "backupFolder": "/Backups", "preview": False,
+                    "syncLog": False}
 
 # Most sync issues the view shows; the rest are counted in "issuesMoreText".
 ISSUES_SHOWN = 5
@@ -59,8 +66,9 @@ def build_view(status, home="", notices=None, settings=None):
 
     SETTINGS holds the applet's settings the buttons depend on: "terminal"
     (the command guided dialogs open in, "" to let the core find one),
-    "syncFolder" and "backupFolder" (MEGA folders the dialogs suggest) and
-    "preview" (true while a saved state is shown).
+    "syncFolder" and "backupFolder" (MEGA folders the dialogs suggest),
+    "preview" (true while a saved state is shown) and "syncLog" (true when
+    the sync log is shown).
     """
     settings = {**DEFAULT_SETTINGS, **(settings or {})}
     view = {**megacmd.blank_status(), **status}
@@ -85,9 +93,18 @@ def build_view(status, home="", notices=None, settings=None):
     view["syncs"] = [sync_row(sync, home) for sync in view["syncs"] or []]
     view["backups"] = [backup_row(backup, home, settings["terminal"]) for backup in view["backups"] or []]
     view["actions"] = panel_actions(view, settings)
+    view["syncLog"] = sync_log(view, home, settings["syncLog"])
     view["actionsOff"] = model.ACTIONS_OFF_TEXT if settings["preview"] else ""
     view["notices"] = list(notices or [])
     return view
+
+
+def sync_log(view, home, shown):
+    """The sync log of VIEW, with its groups of files when SHOWN (see build_view)."""
+    sections = model.transfer_list_sections(view["transferList"], view["transfers"], home) if shown else []
+    text = model.TRANSFER_LIST_TEXT
+    return {"shown": shown, "showLabel": text["show"], "hideLabel": text["hide"], "hint": text["hint"],
+            "sections": sections, "emptyText": text["empty"] if shown and not sections else ""}
 
 
 def button(name, args, dialog=False, label=None):

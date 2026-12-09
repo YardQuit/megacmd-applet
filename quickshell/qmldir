@@ -7,3 +7,4 @@ IssueBlock IssueBlock.qml
 MegaPanel MegaPanel.qml
 MegaPopup MegaPopup.qml
 PanelRow PanelRow.qml
+SyncLog SyncLog.qml

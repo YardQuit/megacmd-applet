@@ -7,19 +7,22 @@ and returns one dictionary:
 
     {"ok", "installed", "running", "loggedIn", "email", "usedBytes",
      "totalBytes", "usagePercent", "syncs": [...], "issues": [...],
-     "backups": [...], "transfers": {...}, "unread": [...], "error"}
+     "backups": [...], "transfers": {...}, "transferList": [...], "unread": [...],
+     "error"}
 
 When the MEGAcmd engine (mega-cmd-server) is not running, "running" is false
 and no mega-* command runs: each of them would start the engine again.
 
 "ok" is false when it cannot be told whether anyone is logged in (MEGAcmd
 busy or failing); "error" then says why. When logged in, "unread" names the
-parts ("storage", "syncs", "sync issues", "backups", "transfers") whose
-command failed or timed out, and "error" carries a note about them; those parts are left empty
-and must not be taken for "nothing there".
+parts ("storage", "syncs", "sync issues", "backups", "transfers", "sync log")
+whose command failed or timed out, and "error" carries a note about them;
+those parts are left empty and must not be taken for "nothing there".
 
 "issues" lists the sync issues (see parse_sync_issues); MEGAcmd is asked
-for them only when a sync reports some.
+for them only when a sync reports some. "transferList" lists the files
+being transferred, waiting and lately transferred (see read_transfer_list);
+MEGAcmd is asked for it only when collect() is told to.
 """
 
 import json
@@ -56,6 +59,14 @@ ISSUE_LIMIT = 50
 ISSUE_HEADER = re.compile(r"\[Details on issue (\S+)\]")
 PARENT_SYNC = re.compile(r"Parent sync: (\S+) \(")
 CLOUD_PREFIX = "<CLOUD>"
+TRANSFER_COLUMNS = ["TYPE", "TAG", "STATE", "PROGRESS", "SOURCEPATH", "DESTINYPATH"]
+TRANSFER_STATES = ("QUEUED", "ACTIVE", "PAUSED", "RETRYING", "COMPLETING", "COMPLETED", "CANCELLED", "FAILED")
+TRANSFER_PROGRESS = re.compile(r"\s*([\d.]+)%\s+of\s+(.*\S)\s*")
+# Most transfers in the queue read at once: enough to find the active ones
+# at its head, few enough to poll while thousands of files wait.
+QUEUE_LIMIT = 60
+# Most finished transfers read at once, the newest first.
+FINISHED_LIMIT = 10
 
 # The MEGAcmd engine's process name, and where processes are listed.
 ENGINE = "mega-cmd-server"
@@ -294,6 +305,38 @@ def parse_transfers(text):
     }
 
 
+def parse_transfer_list(text):
+    """Return the transfers in `mega-transfers` output with TRANSFER_COLUMNS separated by SEPARATOR.
+
+    Each transfer is {"tag", "upload", "sync", "backup", "state", "percent",
+    "size", "local", "cloud"}: "upload" is false for a download, "sync" and
+    "backup" say whether a sync or a backup made it, "state" is one of
+    TRANSFER_STATES, and "local" and "cloud" are the file's paths on this
+    computer and in MEGA. Rows that do not have every column, a numeric tag,
+    a known state and an absolute local path are left out, so a file name
+    with a line break in it cannot pose as a transfer.
+    """
+    transfers = []
+    for line in text.splitlines():
+        parts = line.split(SEPARATOR)
+        if len(parts) != len(TRANSFER_COLUMNS):
+            continue
+        kind, tag, state, progress, source, target = (part.strip() for part in parts)
+        upload = kind.startswith("\u21d1")
+        if not (upload or kind.startswith("\u21d3")) or not tag.isdigit() or state not in TRANSFER_STATES:
+            continue
+        local, cloud = (source, target) if upload else (target, source)
+        if not local.startswith("/"):
+            continue
+        match = TRANSFER_PROGRESS.fullmatch(progress)
+        transfers.append({
+            "tag": tag, "upload": upload, "sync": "\u21f5" in kind, "backup": "\u23eb" in kind, "state": state,
+            "percent": number(match.group(1)) if match else 0.0,
+            "size": re.sub(r"\s+", " ", match.group(2)) if match else "", "local": local, "cloud": cloud,
+        })
+    return transfers
+
+
 def issue_field(value):
     """A cell of the sync issue table with its spaces evened out, and MEGAcmd's "-" for "nothing" given as ""."""
     value = re.sub(r"\s+", " ", value.strip())
@@ -362,7 +405,8 @@ def blank_status():
     """A state with every field and nothing in it: installed, running, not logged in."""
     return {"ok": True, "installed": True, "running": True, "loggedIn": False, "email": "",
             "usedBytes": 0, "totalBytes": 0, "usagePercent": 0.0,
-            "syncs": [], "issues": [], "backups": [], "transfers": parse_transfers(""), "unread": [], "error": ""}
+            "syncs": [], "issues": [], "backups": [], "transfers": parse_transfers(""), "transferList": [],
+            "unread": [], "error": ""}
 
 
 def unreadable_status(reason):
@@ -437,11 +481,33 @@ def read_transfers(timeout):
     return None if failed(code, out) else parse_transfers(out)
 
 
-def collect(timeout=20, deadline=STATUS_DEADLINE):
+def read_transfer_list(timeout):
+    """Return the transfers in the queue, in its order, then the newest finished ones (see parse_transfer_list).
+
+    At most QUEUE_LIMIT queued and FINISHED_LIMIT finished transfers are
+    read, sync and backup transfers among them. Returns None when
+    mega-transfers did not answer (see failed). Runs mega-transfers twice,
+    as MEGAcmd lists finished transfers before the queue and a limit would
+    otherwise cut the queue off.
+    """
+    common = ["mega-transfers", "--show-syncs", WIDE_PATHS, "--col-separator=" + SEPARATOR,
+              "--output-cols=" + ",".join(TRANSFER_COLUMNS)]
+    found = []
+    for extra in ([f"--limit={QUEUE_LIMIT}"], ["--show-completed", "--only-completed", f"--limit={FINISHED_LIMIT}"]):
+        code, out = run(common + extra, timeout)
+        if failed(code, out):
+            return None
+        found += parse_transfer_list(out)
+    return found
+
+
+def collect(timeout=20, deadline=STATUS_DEADLINE, transfer_list=False):
     """Return MEGAcmd's current state; each mega-* command gets TIMEOUT seconds, all of them DEADLINE.
 
-    A part whose command would start after DEADLINE is not read (see
-    "unread"); a stopped or busy engine gives its answer at once.
+    With TRANSFER_LIST, the files being transferred are listed too (see
+    read_transfer_list). A part whose command would start after DEADLINE is
+    not read (see "unread"); a stopped or busy engine gives its answer at
+    once.
     """
     end = time.monotonic() + deadline
 
@@ -487,12 +553,15 @@ def collect(timeout=20, deadline=STATUS_DEADLINE):
             else:
                 status["issues"] = issues
 
-    for part, read in (("backups", read_backups), ("transfers", read_transfers)):
+    parts = [("backups", "backups", read_backups), ("transfers", "transfers", read_transfers)]
+    if transfer_list:
+        parts.append(("sync log", "transferList", read_transfer_list))
+    for name, field, read in parts:
         found = within(read)
         if found is None:
-            unread.append(part)
+            unread.append(name)
         else:
-            status[part] = found
+            status[field] = found
 
     status["unread"] = unread
     status["error"] = " ".join(note for note in [unread_note(unread)] + notes if note)

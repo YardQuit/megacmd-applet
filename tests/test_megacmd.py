@@ -168,10 +168,56 @@ class TransferTests(CheckedTestCase):
         self.assertEqual((transfers["downloads"], transfers["uploads"]), (0, 0))
 
 
-def collect_with(running=True, **answers):
+def transfer_table(*rows):
+    """A `mega-transfers` table with TRANSFER_COLUMNS separated by SEPARATOR, from ROWS of cells."""
+    return "\n".join(["\x1f".join(status.TRANSFER_COLUMNS)] + ["\x1f".join(row) for row in rows]) + "\n"
+
+
+SYNC_UPLOAD = ["\u21d1\u21f5", "12", "ACTIVE", " 45.00% of   10.77 MB", "/home/user/Work/plan.pdf",
+               "/Sync/Work/plan.pdf"]
+DOWNLOAD = ["\u21d3", "13", "QUEUED", "0.00% of 18.00  B", "/Sync/Work/a b.txt", "/home/user/Work/a b.txt"]
+
+
+class TransferListTests(CheckedTestCase):
+    """Reading the files being transferred from mega-transfers."""
+
+    def test_uploads_and_downloads_are_read_with_their_local_and_cloud_paths(self):
+        upload, download = status.parse_transfer_list(transfer_table(SYNC_UPLOAD, DOWNLOAD))
+        self.assertEqual(upload, {"tag": "12", "upload": True, "sync": True, "backup": False, "state": "ACTIVE",
+                                  "percent": 45.0, "size": "10.77 MB", "local": "/home/user/Work/plan.pdf",
+                                  "cloud": "/Sync/Work/plan.pdf"})
+        self.assertEqual((download["upload"], download["sync"], download["size"]), (False, False, "18.00 B"))
+        self.assertEqual((download["local"], download["cloud"]), ("/home/user/Work/a b.txt", "/Sync/Work/a b.txt"))
+
+    def test_notes_and_rows_that_are_not_transfers_are_left_out(self):
+        bad_tag = ["\u21d1", "-x"] + SYNC_UPLOAD[2:]
+        bad_state = SYNC_UPLOAD[:2] + ["DONE"] + SYNC_UPLOAD[3:]
+        relative = DOWNLOAD[:5] + ["a b.txt"]
+        text = (" ...  Showing first 10 transfers ...\n            UPLOADS ARE PAUSED \n"
+                + transfer_table(bad_tag, bad_state, relative, SYNC_UPLOAD[:4]))
+        self.assertEqual(status.parse_transfer_list(text), [])
+
+    def test_the_list_is_read_only_when_asked_for(self):
+        answers = {"mega_whoami": LOGGED_IN, "mega_df": STORAGE}
+        _, calls = collect_with(**answers)
+        self.assertEqual(calls.count("mega-transfers"), 1)
+        answers["mega_transfers"] = (0, transfer_table(SYNC_UPLOAD))
+        data, calls = collect_with(transfer_list=True, **answers)
+        self.assertEqual(calls.count("mega-transfers"), 3)
+        self.assertEqual([t["tag"] for t in data["transferList"]], ["12", "12"])
+
+    def test_a_list_that_cannot_be_read_is_named(self):
+        data, _ = collect_with(transfer_list=True, mega_whoami=LOGGED_IN, mega_df=STORAGE,
+                               mega_transfers=(status.TIMED_OUT, ""))
+        self.assertIn("sync log", data["unread"])
+        self.assertEqual(data["transferList"], [])
+
+
+def collect_with(running=True, transfer_list=False, **answers):
     """Collects the state with MEGAcmd installed and RUNNING; returns it and the commands run.
 
-    ANSWERS maps a command name with "_" for "-" (mega_whoami) to its
+    TRANSFER_LIST asks for the files being transferred too. ANSWERS maps a
+    command name with "_" for "-" (mega_whoami) to its
     (exit status, output); other commands answer (0, "").
     """
     calls = []
@@ -183,7 +229,7 @@ def collect_with(running=True, **answers):
     with mock.patch.object(status.shutil, "which", return_value="/usr/bin/mega-whoami"), \
          mock.patch.object(status, "engine_running", return_value=running), \
          mock.patch.object(status, "run", side_effect=fake_run):
-        data = status.collect()
+        data = status.collect(transfer_list=transfer_list)
     return data, calls
 
 
@@ -521,6 +567,14 @@ class StatusCommandTests(CheckedTestCase):
         self.assertEqual(shown["actions"]["addSync"]["args"],
                          ["guided", "--terminal=foot", "mega-add-sync", "--", "/S"])
         self.assertEqual(shown["actions"]["addBackup"]["args"][-1], "/B")
+
+    def test_the_sync_log_is_shown_only_when_asked_for(self):
+        hidden = self.status("status", "--preview", "syncing")
+        self.assertEqual((hidden["syncLog"]["shown"], hidden["syncLog"]["sections"]), (False, []))
+        shown = self.status("status", "--preview", "syncing", "--sync-log")
+        self.assertEqual([section["key"] for section in shown["syncLog"]["sections"]],
+                         ["active", "queued", "finished"])
+        self.assertEqual(self.fake.calls(), [])
 
     def test_a_preview_ignores_the_megacmd_folder(self):
         shown = self.status("--megacmd-dir=relative", "status", "--preview", "ok")

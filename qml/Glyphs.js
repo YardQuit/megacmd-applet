@@ -15,12 +15,13 @@ var ICON_PAUSE = "󰏤"
 var ICON_SETTINGS = "󰒓"
 var ICON_FOLDER = "󰉋"
 var ICON_REMOVE = "󰆴"
+var ICON_LOG = "󰉹"
 
 // Glyph of each notice icon the shared core names (see notices.py).
 var NOTICE = { error: ICON_ERROR, off: ICON_OFF, cloud: ICON_CLOUD }
 
 // Glyph of each row that runs a button of the core's view, by keyboard target.
-var ACTION = { login: ICON_LOGIN, addSync: ICON_ADD, addBackup: ICON_ADD, web: ICON_WEB }
+var ACTION = { login: ICON_LOGIN, addSync: ICON_ADD, addBackup: ICON_ADD, web: ICON_WEB, syncLog: ICON_LOG }
 
 // Small badge drawn on the cloud for a state the shared core names.
 function badgeGlyph(kind) {

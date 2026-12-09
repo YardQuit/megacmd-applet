@@ -103,6 +103,12 @@ Panel {
     readonly property string usageText: ""
     readonly property int storageLevel: 0
     readonly property string transfersText: ""
+    readonly property string syncLogLabel: ""
+    readonly property string syncLogHint: ""
+    readonly property bool syncLogVisible: false
+    readonly property var syncLogSections: []
+    readonly property string syncLogEmptyText: ""
+    function toggleSyncLog() {}
     readonly property bool ok: false
     readonly property string error: ""
     readonly property string actionStatus: ""
@@ -295,6 +301,70 @@ Panel {
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
+            }
+          }
+
+          ActionRow {
+            visible: mega.ready
+            width: parent.width
+            target: "syncLog"
+            title: mega.syncLogLabel
+            meta: mega.syncLogHint
+          }
+
+          Column {
+            visible: mega.ready && mega.syncLogVisible
+            width: parent.width
+            spacing: Style.space(6)
+
+            Repeater {
+              model: mega.syncLogSections
+
+              Column {
+                id: logSection
+                required property var modelData
+                width: parent.width
+                spacing: Style.space(4)
+
+                PanelSectionHeader {
+                  text: String(logSection.modelData.title || "")
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                }
+
+                Repeater {
+                  model: logSection.modelData.rows || []
+
+                  RowTexts {
+                    required property var modelData
+                    width: parent.width
+                    title: String(modelData.title || "")
+                    meta: String(modelData.meta || "")
+                    titleElide: Text.ElideMiddle
+                  }
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  visible: text !== ""
+                  width: parent.width
+                  text: String(logSection.modelData.moreText || "")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: text !== ""
+              width: parent.width
+              text: mega.syncLogEmptyText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.Wrap
             }
           }
 
